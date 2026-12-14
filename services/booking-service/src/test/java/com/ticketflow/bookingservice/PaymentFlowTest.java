@@ -1,6 +1,10 @@
 package com.ticketflow.bookingservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -18,6 +22,8 @@ import com.ticketflow.bookingservice.clients.EventClient;
 import com.ticketflow.bookingservice.clients.EventView;
 import com.ticketflow.bookingservice.clients.PaymentClient;
 import com.ticketflow.bookingservice.clients.PaymentView;
+import com.ticketflow.bookingservice.entities.Booking;
+import com.ticketflow.bookingservice.messaging.BookingEventPublisher;
 import feign.FeignException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -40,6 +46,7 @@ class PaymentFlowTest {
     @Autowired MockMvc mockMvc;
     @MockitoBean EventClient events;
     @MockitoBean PaymentClient payments;
+    @MockitoBean BookingEventPublisher publisher; // the Kafka events, checked without any broker
 
     private long newBooking(String price, int quantity) throws Exception {
         EventView event = new EventView(1L, "Concert", Instant.now().plus(5, ChronoUnit.DAYS),
@@ -187,5 +194,111 @@ class PaymentFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.capacity").value(1000))
                 .andExpect(jsonPath("$.remaining").value(org.hamcrest.Matchers.lessThanOrEqualTo(997)));
+    }
+
+    // ---- the events published to Kafka ----------------------------------------------------------------------
+
+    @Test
+    void aSuccessfulPaymentPublishesPaymentSucceeded() throws Exception {
+        long id = newBooking("10.00", 2);
+        when(payments.charge(any())).thenReturn(payment(21, "SUCCEEDED", null));
+
+        assertThat(pay(id, null)).isEqualTo(200);
+
+        ArgumentCaptor<Booking> booking = ArgumentCaptor.forClass(Booking.class);
+        verify(publisher).paymentSucceeded(booking.capture());
+        assertThat(booking.getValue().getId()).isEqualTo(id);
+        assertThat(booking.getValue().getPaymentId()).isEqualTo(21L);
+        verifyNoMoreInteractions(publisher);
+    }
+
+    @Test
+    void aRefusedCardPublishesPaymentFailedWithTheReason() throws Exception {
+        long id = newBooking("10.00", 1);
+        when(payments.charge(any())).thenReturn(payment(22, "FAILED", "card_declined"));
+
+        assertThat(pay(id, null)).isEqualTo(402);
+
+        verify(publisher).paymentFailed(any(Booking.class), eq("card_declined"));
+        verifyNoMoreInteractions(publisher);
+    }
+
+    @Test
+    void anUnavailablePaymentServicePublishesPaymentFailed() throws Exception {
+        long id = newBooking("10.00", 1);
+        FeignException down = feignError(503);
+        when(payments.charge(any())).thenThrow(down);
+
+        assertThat(pay(id, null)).isEqualTo(503);
+
+        verify(publisher).paymentFailed(any(Booking.class), eq("payment_service_unavailable"));
+        verifyNoMoreInteractions(publisher);
+    }
+
+    @Test
+    void aFreeBookingPublishesPaymentSucceededWithoutPaymentId() throws Exception {
+        long id = newBooking("0.00", 1);
+
+        assertThat(pay(id, null)).isEqualTo(200);
+
+        ArgumentCaptor<Booking> booking = ArgumentCaptor.forClass(Booking.class);
+        verify(publisher).paymentSucceeded(booking.capture());
+        assertThat(booking.getValue().getPaymentId()).isNull();
+    }
+
+    @Test
+    void payingTwicePublishesOnce() throws Exception {
+        long id = newBooking("10.00", 1);
+        when(payments.charge(any())).thenReturn(payment(23, "SUCCEEDED", null));
+
+        assertThat(pay(id, null)).isEqualTo(200);
+        assertThat(pay(id, null)).isEqualTo(200);
+
+        verify(publisher, times(1)).paymentSucceeded(any(Booking.class));
+    }
+
+    @Test
+    void cancellingAConfirmedBookingPublishesBookingCancelledWithRefund() throws Exception {
+        long id = newBooking("10.00", 1);
+        when(payments.charge(any())).thenReturn(payment(24, "SUCCEEDED", null));
+        when(payments.refund(24L)).thenReturn(payment(24, "REFUNDED", null));
+        assertThat(pay(id, null)).isEqualTo(200);
+
+        mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isOk());
+
+        verify(publisher).bookingCancelled(any(Booking.class), eq(true));
+    }
+
+    @Test
+    void cancellingAPendingBookingPublishesBookingCancelledWithoutRefund() throws Exception {
+        long id = newBooking("10.00", 1);
+
+        mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isOk());
+
+        verify(publisher).bookingCancelled(any(Booking.class), eq(false));
+    }
+
+    @Test
+    void aFailedRefundPublishesNoCancellation() throws Exception {
+        long id = newBooking("10.00", 1);
+        when(payments.charge(any())).thenReturn(payment(25, "SUCCEEDED", null));
+        FeignException down = feignError(500);
+        when(payments.refund(25L)).thenThrow(down);
+        assertThat(pay(id, null)).isEqualTo(200);
+
+        mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isServiceUnavailable());
+
+        verify(publisher, never()).bookingCancelled(any(Booking.class), anyBoolean());
+    }
+
+    @Test
+    void aPaymentInProgressPublishesNothing() throws Exception {
+        long id = newBooking("10.00", 1);
+        FeignException conflict = feignError(409);
+        when(payments.charge(any())).thenThrow(conflict);
+
+        assertThat(pay(id, null)).isEqualTo(409);
+
+        verifyNoInteractions(publisher);
     }
 }
