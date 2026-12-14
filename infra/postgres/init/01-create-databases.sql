@@ -5,3 +5,4 @@ CREATE DATABASE event;
 CREATE DATABASE booking;
 CREATE DATABASE customer;
 CREATE DATABASE payment;
+CREATE DATABASE notification;

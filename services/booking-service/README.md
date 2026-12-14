@@ -97,6 +97,35 @@ Known limit (Saga step, later): after a timeout we do not know whether the money
 are not held forever, but a payment may exist on the other side (try `tok_slow`): a reconciliation job or the Saga
 compensation (refund by `bookingId`) closes that gap.
 
+## Publishing events (Kafka)
+
+booking-service is the **producer** of the booking facts. Once the database transaction has committed, it publishes
+one event to Kafka; notification-service (and later other services) reacts without booking-service knowing it.
+
+| What happened | Topic | `eventType` | Sent when |
+|---|---|---|---|
+| Payment went through (or free booking) | `ticketflow.payment.succeeded` | `PaymentSucceeded` | booking becomes `CONFIRMED` |
+| Payment refused, or payment-service unavailable | `ticketflow.payment.failed` | `PaymentFailed` | booking cancelled by the failed payment |
+| Booking cancelled on request | `ticketflow.booking.cancelled` | `BookingCancelled` | `POST /{id}/cancel` succeeded (`refunded` tells if money went back) |
+
+- **Key** of every message: the booking id, so the events of one booking stay in order (same partition).
+- **Format**: `eventId` (`booking-<id>-<type>`, deterministic), `eventType`, `version` (1), `occurredAt`, and `data`
+  (`bookingId`, `customerId`, `amount`, `paymentId`, `eventTitle`, `reason`, `refunded`). The consumer ignores unknown fields.
+- **Publishing never fails a request**: if the broker is down, the send gives up after about 2 s
+  (`max.block.ms`), the error is logged and the booking operation still succeeds.
+- **Known limit**: in that case the event is lost (no retry later). The **Outbox** pattern (`step-15-saga`) removes it.
+- Broker: `SPRING_KAFKA_BOOTSTRAP_SERVERS` (`kafka:19092` in Docker Compose); default `localhost:9092`.
+- `ticketflow.kafka.publish-enabled=false` turns publishing off (no topic created, no broker needed): used by the tests.
+- Topic names and partitions: `ticketflow.kafka.topics.*` (same defaults as notification-service).
+
+Watch it live:
+
+```bash
+docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:19092 \
+  --topic ticketflow.payment.succeeded --from-beginning \
+  --property print.key=true --property print.partition=true
+```
+
 ## Run
 ```bash
 # 0. PostgreSQL (creates the event and booking databases the first time)
@@ -204,8 +233,12 @@ resolved by Eureka, which the automated tests do not cover.
 - `ResilienceTest`: a fake `event-service` that goes down and comes back; checks that the circuit opens (the fake
   receives no more requests), that it closes again after the recovery, and that a 404 never opens it.
 - `BookingTest`: the booking domain object.
+- `PaymentFlowTest`: also checks which Kafka event each outcome publishes (publisher mocked, no broker).
+- `KafkaBookingEventPublisherTest`: topic, key, JSON content, and that a broker error never reaches the caller.
 
 ## Exercises
+0. Pay a booking with `tok_success`, then read `ticketflow.payment.succeeded` with the command above: which partition
+   and key do you see? Pay a second booking: same partition or not, and why?
 1. Stop `event-service` and book: which status do you get, and after how long? Why does the timeout matter?
 2. Make `EventView` stricter (remove `@JsonIgnoreProperties`) and add a field to `EventResponse`: what breaks, and where?
 3. Replace the atomic `UPDATE` by "count, then insert" and run `concurrentBookingsOfTheLastSeatsCannotOversell`.

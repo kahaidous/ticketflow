@@ -1,0 +1,65 @@
+# Served by the Config Server to the application named "notification-service" only.
+# Copy this file to the GitHub configuration repository when the Config Server reads from there.
+# Only NON-SECRET values: the defaults below are the LOCAL DEVELOPMENT ones. In any other environment,
+# DB_USER / DB_PASSWORD come from environment variables (never from this file).
+
+spring:
+  datasource:
+    # Database "notification" (one database per service). Inside Docker Compose: DB_URL=jdbc:postgresql://postgres:5432/notification
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/notification}
+    username: ${DB_USER:ticketflow}
+    password: ${DB_PASSWORD:ticketflow}
+  jpa:
+    hibernate:
+      # "update" creates and evolves the table at startup: fine for learning. Flyway migrations replace it later.
+      ddl-auto: update
+    # Do not keep a database connection open during the whole web request
+    open-in-view: false
+
+  kafka:
+    # Where the broker is. From your machine (IntelliJ): localhost:9092.
+    # From a container of the Compose network: kafka:19092 (set KAFKA_BOOTSTRAP_SERVERS in docker-compose.yml).
+    # The two addresses exist because the broker announces a different address on each listener.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+    consumer:
+      # All the instances of notification-service share this group: together they read each message ONCE.
+      # Another service reading the same topics must use ANOTHER group id (it then gets its own copy).
+      group-id: notification-service
+      # First start of the group (no committed offset yet): read the topic from the beginning
+      # ("latest" would skip every event published while the service was down for the first time).
+      auto-offset-reset: earliest
+      # Messages are read as TEXT and parsed in the code (NotificationEventListener): see the comment there.
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+    producer:
+      # The only message this service publishes is the copy sent to the Dead Letter Topic.
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # "all": the broker confirms once every in-sync replica has the message: nothing is lost
+      acks: all
+
+    listener:
+      # Number of consumer threads in this instance. Useful up to the number of partitions (3): beyond that,
+      # the extra threads would have no partition to read.
+      concurrency: 3
+      # A topic that does not exist when the service starts is not a reason to refuse to start
+      missing-topics-fatal: false
+
+    admin:
+      # Create the topics declared in config/KafkaConfig at startup (those that already exist are left alone)
+      auto-create: true
+
+# Names of the topics and their layout (prefix ticketflow.kafka.topics). Each value has the same default in the code:
+# this block is only here to show what can be changed without rebuilding.
+ticketflow:
+  kafka:
+    topics:
+      payment-succeeded: ticketflow.payment.succeeded
+      payment-failed: ticketflow.payment.failed
+      booking-cancelled: ticketflow.booking.cancelled
+      dlt: ticketflow.notification.dlt
+      partitions: 3
+      # 1 with the single local broker. Use 3 in production (it needs at least 3 brokers).
+      replicas: 1

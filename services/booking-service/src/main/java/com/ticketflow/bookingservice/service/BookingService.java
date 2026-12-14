@@ -12,6 +12,7 @@ import com.ticketflow.bookingservice.exceptions.BookingRuleException;
 import com.ticketflow.bookingservice.exceptions.PaymentRefusedException;
 import com.ticketflow.bookingservice.exceptions.ResourceNotFoundException;
 import com.ticketflow.bookingservice.exceptions.UpstreamUnavailableException;
+import com.ticketflow.bookingservice.messaging.BookingEventPublisher;
 import com.ticketflow.bookingservice.repos.BookingRepo;
 import com.ticketflow.bookingservice.repos.SeatInventoryRepo;
 import feign.FeignException;
@@ -26,6 +27,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The remote calls (event-service, payment-service) happen OUTSIDE the database transaction: a slow service must not
  * keep a database connection busy. The transaction only does the local work.
+ * <p>
+ * Each outcome that matters to others (payment succeeded, payment failed, booking cancelled) is published to Kafka
+ * AFTER the transaction has committed: an event never announces something that was rolled back. Publishing never
+ * fails the operation (see {@link BookingEventPublisher}).
  */
 @Service
 public class BookingService {
@@ -37,9 +42,11 @@ public class BookingService {
     private final SeatInventoryInitializer initializer;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final BookingEventPublisher publisher;
 
     public BookingService(EventClient events, PaymentClient payments, BookingRepo bookings, SeatInventoryRepo inventory,
-                          SeatInventoryInitializer initializer, TransactionTemplate tx, Clock clock) {
+                          SeatInventoryInitializer initializer, TransactionTemplate tx, Clock clock,
+                          BookingEventPublisher publisher) {
         this.events = events;
         this.payments = payments;
         this.bookings = bookings;
@@ -47,6 +54,7 @@ public class BookingService {
         this.initializer = initializer;
         this.tx = tx;
         this.clock = clock;
+        this.publisher = publisher;
     }
 
     /** Books {@code quantity} seats of an event for a customer. */
@@ -79,15 +87,18 @@ public class BookingService {
      */
     public Booking cancel(Long id) {
         Booking current = get(id);
-        if (current.getStatus() == BookingStatus.CONFIRMED && current.getPaymentId() != null) {
+        boolean refunded = current.getStatus() == BookingStatus.CONFIRMED && current.getPaymentId() != null;
+        if (refunded) {
             refund(current.getPaymentId());
         }
-        return tx.execute(status -> {
+        Booking cancelled = tx.execute(status -> {
             Booking booking = get(id);
             booking.cancel();
             inventory.release(booking.getEventId(), booking.getQuantity());
             return bookings.save(booking);
         });
+        publisher.bookingCancelled(cancelled, refunded);
+        return cancelled;
     }
 
     /**
@@ -108,13 +119,21 @@ public class BookingService {
             throw new BookingRuleException("A cancelled booking cannot be paid");
         }
         if (booking.getTotalPrice().signum() == 0) {
-            return confirm(id, null); // free event: nothing to charge
+            Booking free = confirm(id, null); // free event: nothing to charge
+            if (free != null) {
+                publisher.paymentSucceeded(free);
+            }
+            return free;
         }
 
         PaymentView payment = charge(booking, cardToken);
         if (!"SUCCEEDED".equals(payment.status())) {
-            cancelIfPending(id);
-            throw new PaymentRefusedException(payment.failureReason() == null ? payment.status() : payment.failureReason());
+            String reason = payment.failureReason() == null ? payment.status() : payment.failureReason();
+            Booking cancelled = cancelIfPending(id);
+            if (cancelled != null) {
+                publisher.paymentFailed(cancelled, reason);
+            }
+            throw new PaymentRefusedException(reason);
         }
         Booking confirmed = confirm(id, payment.id());
         if (confirmed == null) {
@@ -122,6 +141,7 @@ public class BookingService {
             refund(payment.id());
             throw new BookingRuleException("The booking was cancelled during the payment, the payment has been refunded");
         }
+        publisher.paymentSucceeded(confirmed);
         return confirmed;
     }
 
@@ -137,7 +157,10 @@ public class BookingService {
             }
             // Timeout, refused connection, 5xx, OPEN circuit: we do not know if the money moved.
             // The booking is cancelled so that the seats are not held forever (see README: reconciliation).
-            cancelIfPending(booking.getId());
+            Booking cancelled = cancelIfPending(booking.getId());
+            if (cancelled != null) {
+                publisher.paymentFailed(cancelled, "payment_service_unavailable");
+            }
             throw new UpstreamUnavailableException("payment service", cause);
         }
     }
@@ -162,14 +185,16 @@ public class BookingService {
         });
     }
 
-    private void cancelIfPending(Long id) {
-        tx.executeWithoutResult(status -> {
+    /** Cancels the booking if it is still PENDING; returns it, or null when it was not PENDING anymore. */
+    private Booking cancelIfPending(Long id) {
+        return tx.execute(status -> {
             Booking booking = get(id);
-            if (booking.getStatus() == BookingStatus.PENDING) {
-                booking.cancel();
-                inventory.release(booking.getEventId(), booking.getQuantity());
-                bookings.save(booking);
+            if (booking.getStatus() != BookingStatus.PENDING) {
+                return null;
             }
+            booking.cancel();
+            inventory.release(booking.getEventId(), booking.getQuantity());
+            return bookings.save(booking);
         });
     }
 
