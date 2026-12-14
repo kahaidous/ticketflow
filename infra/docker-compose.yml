@@ -59,10 +59,13 @@ services:
     ports:
       - "8888:8888"
     environment:
-      # Serve the live config-repo/ folder (mounted below): edit a file, no rebuild needed
-      CONFIG_REPO: file:/config-repo/
-    volumes:
-      - ../config-repo:/config-repo:ro
+      # The Config Server reads the configuration from the GitHub repository (value in infra/.env, which is not committed).
+      # ":?" stops "docker compose" with a clear message when CONFIG_GIT_URI is missing.
+      CONFIG_GIT_URI: ${CONFIG_GIT_URI:?Set CONFIG_GIT_URI in infra/.env}
+      CONFIG_GIT_LABEL: ${CONFIG_GIT_LABEL:-main}
+      # Only for a PRIVATE repository: a user name and an access token (never a password), in infra/.env
+      CONFIG_GIT_USERNAME: ${CONFIG_GIT_USERNAME:-}
+      CONFIG_GIT_PASSWORD: ${CONFIG_GIT_PASSWORD:-}
     healthcheck:
       # The JRE image has no curl: a plain TCP check on the port is enough
       test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8888'"]
@@ -131,12 +134,16 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/booking
       DB_USER: ${POSTGRES_USER:-ticketflow}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow}
+      # Spring Boot reads this variable as spring.kafka.bootstrap-servers: the broker, by its service name
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
     depends_on:
       discovery-server:
         condition: service_started
       config-server:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
   payment-service:

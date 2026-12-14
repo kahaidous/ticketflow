@@ -8,6 +8,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
 import java.time.Instant;
 
 /**
@@ -20,6 +23,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "notifications")
+@Data
+@NoArgsConstructor // required by JPA
 public class Notification {
 
     @Id
@@ -56,19 +61,6 @@ public class Notification {
     /** Null while the customer has not read it. */
     private Instant readAt;
 
-    protected Notification() { // required by JPA
-    }
-
-    public Notification(String eventId, NotificationType type, Long customerId, Long bookingId,
-                        String title, String message, Instant createdAt) {
-        this.eventId = eventId;
-        this.type = type;
-        this.customerId = customerId;
-        this.bookingId = bookingId;
-        this.title = title;
-        this.message = message;
-        this.createdAt = createdAt;
-    }
 
     /** Idempotent: marking an already read notification keeps the first reading date. */
     public void markRead(Instant now) {
@@ -79,13 +71,14 @@ public class Notification {
 
     public boolean isRead() { return readAt != null; }
 
-    public Long getId() { return id; }
-    public String getEventId() { return eventId; }
-    public NotificationType getType() { return type; }
-    public Long getCustomerId() { return customerId; }
-    public Long getBookingId() { return bookingId; }
-    public String getTitle() { return title; }
-    public String getMessage() { return message; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getReadAt() { return readAt; }
+    public  Notification(String eventId, NotificationType type, Long customerId, Long bookingId,
+                 String title, String message, Instant createdAt) {
+        this.eventId = eventId;
+        this.type = type;
+        this.customerId = customerId;
+        this.bookingId = bookingId;
+        this.title = title;
+        this.message = message;
+        this.createdAt = createdAt;
+    }
 }
