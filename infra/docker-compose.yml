@@ -112,6 +112,10 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/event
       DB_USER: ${POSTGRES_USER:-ticketflow}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow}
+      # The token carries "iss" = http://localhost:8180/... (the address your browser/curl uses): keep that value for the issuer.
+      # But inside Docker the service downloads the public keys through the Compose network: keycloak:8080.
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
     depends_on:
       discovery-server:
         condition: service_started
@@ -193,6 +197,23 @@ services:
       kafka:
         condition: service_healthy
 
+  keycloak:
+    # Identity provider (OAuth2 / OpenID Connect). Pinned version: check the latest 26.x tag on quay.io if the pull fails.
+    image: quay.io/keycloak/keycloak:26.8.1
+    container_name: keycloak
+    # start-dev: development mode (HTTP, embedded H2 database). --import-realm loads infra/keycloak/*.json at first start.
+    command: start-dev --import-realm
+    environment:
+      # Administrator of the Keycloak console (NOT a TicketFlow user). Dev defaults: override them in infra/.env.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIK_N_PASSWORD: ${KEYCLOAADMIN_PASSWORD:-admin}
+    ports:
+      # 8080 is already used by the api-gateway
+      - "8180:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+      - keycloak-data:/opt/keycloak/data
+
   api-gateway:
     build:
       context: ..
@@ -212,3 +233,4 @@ services:
 
 volumes:
   postgres-data:
+  keycloak-data:
