@@ -50,6 +50,13 @@ public class Event {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /**
+     * The Keycloak "sub" (stable user id) of the organizer who created the event.
+     * Nullable on purpose: events created before the security step have no owner, and only an ADMIN may manage them.
+     */
+    @Column(length = 100)
+    private String organizerSub;
+
     /** A new event always starts as a DRAFT. */
     public Event(String title, String description, String venue, Instant startsAt,
                  BigDecimal price, int capacity) {
@@ -59,6 +66,18 @@ public class Event {
         this.startsAt = startsAt;
         this.price = price;
         this.capacity = capacity;
+    }
+
+    /** Same as above, and remembers WHO created the event (the "sub" claim of the token). */
+    public Event(String title, String description, String venue, Instant startsAt,
+                 BigDecimal price, int capacity, String organizerSub) {
+        this(title, description, venue, startsAt, price, capacity);
+        this.organizerSub = organizerSub;
+    }
+
+    /** True when this event was created by the user whose Keycloak id is {@code sub}. */
+    public boolean isOwnedBy(String sub) {
+        return organizerSub != null && organizerSub.equals(sub);
     }
 
     /**

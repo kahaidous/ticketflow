@@ -2,11 +2,13 @@ package com.ticketflow.eventservice.controllers;
 
 import com.ticketflow.eventservice.dto.EventRequest;
 import com.ticketflow.eventservice.dto.EventResponse;
+import com.ticketflow.eventservice.security.Caller;
 import com.ticketflow.eventservice.service.EventService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,8 +30,8 @@ public class EventController {
     }
 
     @PostMapping
-    ResponseEntity<EventResponse> create(@Valid @RequestBody EventRequest request) {
-        EventResponse created = EventResponse.from(service.create(request));
+    ResponseEntity<EventResponse> create(@Valid @RequestBody EventRequest request, Authentication auth) {
+        EventResponse created = EventResponse.from(service.create(request, Caller.of(auth)));
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -47,17 +49,17 @@ public class EventController {
     }
 
     @PutMapping("/{id}")
-    EventResponse update(@PathVariable Long id, @Valid @RequestBody EventRequest request) {
-        return EventResponse.from(service.update(id, request));
+    EventResponse update(@PathVariable Long id, @Valid @RequestBody EventRequest request, Authentication auth) {
+        return EventResponse.from(service.update(id, request, Caller.of(auth)));
     }
 
     @PostMapping("/{id}/publish")
-    EventResponse publish(@PathVariable Long id) {
-        return EventResponse.from(service.publish(id));
+    EventResponse publish(@PathVariable Long id, Authentication auth) {
+        return EventResponse.from(service.publish(id, Caller.of(auth)));
     }
 
     @PostMapping("/{id}/close")
-    EventResponse close(@PathVariable Long id) {
-        return EventResponse.from(service.close(id));
+    EventResponse close(@PathVariable Long id, Authentication auth) {
+        return EventResponse.from(service.close(id, Caller.of(auth)));
     }
 }

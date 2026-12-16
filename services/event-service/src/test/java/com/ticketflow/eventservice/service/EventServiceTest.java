@@ -11,12 +11,14 @@ import com.ticketflow.eventservice.entities.Event;
 import com.ticketflow.eventservice.entities.EventStatus;
 import com.ticketflow.eventservice.exceptions.EventNotFoundException;
 import com.ticketflow.eventservice.repos.EventRepo;
+import com.ticketflow.eventservice.security.Caller;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.access.AccessDeniedException;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -31,6 +33,10 @@ class EventServiceTest {
     @InjectMocks
     EventService service;
 
+    private final Caller karim = new Caller("karim-sub", false);
+    private final Caller otherOrganizer = new Caller("other-sub", false);
+    private final Caller amina = new Caller("amina-sub", true);
+
     private final EventRequest request = new EventRequest("Concert", "Live", "Casablanca",
             Instant.now().plus(30, ChronoUnit.DAYS), new BigDecimal("150.00"), 100);
 
@@ -38,7 +44,7 @@ class EventServiceTest {
     void createSavesADraft() {
         when(repo.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Event saved = service.create(request);
+        Event saved = service.create(request, karim);
 
         assertThat(saved.getStatus()).isEqualTo(EventStatus.DRAFT);
         assertThat(saved.getTitle()).isEqualTo("Concert");
@@ -54,11 +60,44 @@ class EventServiceTest {
 
     @Test
     void publishMovesTheEventToPublished() {
-        Event event = new Event("Concert", "Live", "Casablanca",
-                Instant.now().plus(30, ChronoUnit.DAYS), new BigDecimal("150.00"), 100);
-        when(repo.findById(1L)).thenReturn(Optional.of(event));
+        when(repo.findById(1L)).thenReturn(Optional.of(eventOwnedByKarim()));
 
-        assertThat(service.publish(1L).getStatus()).isEqualTo(EventStatus.PUBLISHED);
+        assertThat(service.publish(1L, karim).getStatus()).isEqualTo(EventStatus.PUBLISHED);
+    }
+
+    @Test
+    void createRemembersTheOrganizer() {
+        when(repo.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.create(request, karim).isOwnedBy("karim-sub")).isTrue();
+    }
+
+    @Test
+    void anotherOrganizerCannotPublishAnEventHeDoesNotOwn() {
+        when(repo.findById(1L)).thenReturn(Optional.of(eventOwnedByKarim()));
+
+        assertThatThrownBy(() -> service.publish(1L, otherOrganizer)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void anAdminCanManageAnyEvent() {
+        when(repo.findById(1L)).thenReturn(Optional.of(eventOwnedByKarim()));
+
+        assertThat(service.publish(1L, amina).getStatus()).isEqualTo(EventStatus.PUBLISHED);
+    }
+
+    @Test
+    void anEventWithoutOwnerCanOnlyBeManagedByAnAdmin() {
+        Event legacy = new Event("Old", "Live", "Casablanca",
+                Instant.now().plus(30, ChronoUnit.DAYS), new BigDecimal("150.00"), 100);
+        when(repo.findById(2L)).thenReturn(Optional.of(legacy));
+
+        assertThatThrownBy(() -> service.close(2L, karim)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    private Event eventOwnedByKarim() {
+        return new Event("Concert", "Live", "Casablanca",
+                Instant.now().plus(30, ChronoUnit.DAYS), new BigDecimal("150.00"), 100, "karim-sub");
     }
 
     @Test

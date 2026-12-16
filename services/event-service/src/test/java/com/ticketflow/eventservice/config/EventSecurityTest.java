@@ -67,4 +67,41 @@ class EventSecurityTest {
         mvc.perform(post("/actuator/refresh").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))))
                 .andExpect(status().isForbidden());
     }
+
+    // ---- ownership: an organizer manages only HIS events ----
+
+    private String createAs(String sub, String role) throws Exception {
+        String location = mvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(body())
+                        .with(jwt().jwt(j -> j.subject(sub)).authorities(new SimpleGrantedAuthority(role))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        return location.substring(location.lastIndexOf('/') + 1);
+    }
+
+    @Test
+    void organizerCanPublishHisOwnEvent() throws Exception {
+        String id = createAs("karim-sub", "ROLE_ORGANIZER");
+
+        mvc.perform(post("/api/events/" + id + "/publish")
+                        .with(jwt().jwt(j -> j.subject("karim-sub")).authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void organizerCannotPublishSomeoneElsesEvent() throws Exception {
+        String id = createAs("karim-sub", "ROLE_ORGANIZER");
+
+        mvc.perform(post("/api/events/" + id + "/publish")
+                        .with(jwt().jwt(j -> j.subject("other-sub")).authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminCanPublishAnyEvent() throws Exception {
+        String id = createAs("karim-sub", "ROLE_ORGANIZER");
+
+        mvc.perform(post("/api/events/" + id + "/publish")
+                        .with(jwt().jwt(j -> j.subject("amina-sub")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk());
+    }
 }

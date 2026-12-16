@@ -5,7 +5,9 @@ import com.ticketflow.eventservice.entities.Event;
 import com.ticketflow.eventservice.entities.EventStatus;
 import com.ticketflow.eventservice.exceptions.EventNotFoundException;
 import com.ticketflow.eventservice.repos.EventRepo;
+import com.ticketflow.eventservice.security.Caller;
 import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,9 +21,10 @@ public class EventService {
         this.repo = repo;
     }
 
-    public Event create(EventRequest request) {
+    /** Creates a DRAFT owned by the caller (an ORGANIZER or an ADMIN, checked by the web layer). */
+    public Event create(EventRequest request, Caller caller) {
         return repo.save(new Event(request.title(), request.description(), request.venue(),
-                request.startsAt(), request.price(), request.capacity()));
+                request.startsAt(), request.price(), request.capacity(), caller.sub()));
     }
 
     @Transactional(readOnly = true)
@@ -38,22 +41,35 @@ public class EventService {
         return repo.findByStatusAndVenueIgnoreCaseOrderByStartsAtAsc(EventStatus.PUBLISHED, venue.trim());
     }
 
-    public Event update(Long id, EventRequest request) {
-        Event event = get(id);
+    public Event update(Long id, EventRequest request, Caller caller) {
+        Event event = getManaged(id, caller);
         event.update(request.title(), request.description(), request.venue(),
                 request.startsAt(), request.price(), request.capacity());
         return event;
     }
 
-    public Event publish(Long id) {
-        Event event = get(id);
+    public Event publish(Long id, Caller caller) {
+        Event event = getManaged(id, caller);
         event.publish();
         return event;
     }
 
-    public Event close(Long id) {
-        Event event = get(id);
+    public Event close(Long id, Caller caller) {
+        Event event = getManaged(id, caller);
         event.close();
+        return event;
+    }
+
+    /**
+     * Loads an event the caller is allowed to modify: an ADMIN can manage any event, an ORGANIZER only the
+     * events he created. Otherwise Spring Security turns the exception into an HTTP 403.
+     * (The 404 for an unknown id comes first, so we do not reveal anything beyond what the public catalog shows.)
+     */
+    private Event getManaged(Long id, Caller caller) {
+        Event event = get(id);
+        if (!caller.admin() && !event.isOwnedBy(caller.sub())) {
+            throw new AccessDeniedException("Only the organizer of this event or an ADMIN can change it");
+        }
         return event;
     }
 }
