@@ -91,11 +91,24 @@ services:
     environment:
       # Inside the Compose network, Eureka is reached by its service name, never by localhost
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: customer-service
       CONFIG_SERVER_URL: http://config-server:8888
+      # Inside the Compose network the database is reached by its service name
+      DB_URL: jdbc:postgresql://postgres:5432/customer
+      DB_USER: ${POSTGRES_USER:-ticketflow}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow}
+      # Security (step-12): "iss" in the token is the PUBLIC address of Keycloak (what the browser used),
+      # but the keys are downloaded through the Compose network (keycloak:8080)
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
     depends_on:
       discovery-server:
         condition: service_started
       config-server:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
   event-service:
@@ -107,6 +120,9 @@ services:
       - "8082:8082"
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: event-service
       CONFIG_SERVER_URL: http://config-server:8888
       # Inside the Compose network the database is reached by its service name
       DB_URL: jdbc:postgresql://postgres:5432/event
@@ -133,7 +149,14 @@ services:
       - "8083:8083"
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: booking-service
       CONFIG_SERVER_URL: http://config-server:8888
+      # Security (step-12): "iss" in the token is the PUBLIC address of Keycloak (what the browser used),
+      # but the keys are downloaded through the Compose network (keycloak:8080)
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
       # Inside the Compose network the database is reached by its service name
       DB_URL: jdbc:postgresql://postgres:5432/booking
       DB_USER: ${POSTGRES_USER:-ticketflow}
@@ -156,10 +179,18 @@ services:
       dockerfile: services/payment-service/Dockerfile
     container_name: payment-service
     ports:
+      # Dev only: in production payment-service would NOT be published, only booking-service calls it
       - "8084:8084"
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: payment-service
       CONFIG_SERVER_URL: http://config-server:8888
+      # Security (step-12): "iss" in the token is the PUBLIC address of Keycloak (what the browser used),
+      # but the keys are downloaded through the Compose network (keycloak:8080)
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
       # Inside the Compose network the database is reached by its service name
       DB_URL: jdbc:postgresql://postgres:5432/payment
       DB_USER: ${POSTGRES_USER:-ticketflow}
@@ -181,7 +212,14 @@ services:
       - "8085:8085"
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: notification-service
       CONFIG_SERVER_URL: http://config-server:8888
+      # Security (step-12): "iss" in the token is the PUBLIC address of Keycloak (what the browser used),
+      # but the keys are downloaded through the Compose network (keycloak:8080)
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
       # Inside the Compose network the broker and the database are reached by their service names
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       DB_URL: jdbc:postgresql://postgres:5432/notification
@@ -206,7 +244,7 @@ services:
     environment:
       # Administrator of the Keycloak console (NOT a TicketFlow user). Dev defaults: override them in infra/.env.
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIK_N_PASSWORD: ${KEYCLOAADMIN_PASSWORD:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
     ports:
       # 8080 is already used by the api-gateway
       - "8180:8080"
@@ -224,7 +262,14 @@ services:
     environment:
       # No more static URL: the gateway finds customer-service through Eureka (lb://)
       EUREKA_URL: http://discovery-server:8761/eureka/
+      # The service registers in Eureka under its Compose name (a container cannot reach another one on 127.0.0.1)
+      EUREKA_PREFER_IP: "false"
+      EUREKA_HOSTNAME: api-gateway
       CONFIG_SERVER_URL: http://config-server:8888
+      # Security (step-12): "iss" in the token is the PUBLIC address of Keycloak (what the browser used),
+      # but the keys are downloaded through the Compose network (keycloak:8080)
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ticketflow
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ticketflow/protocol/openid-connect/certs
     depends_on:
       discovery-server:
         condition: service_started
