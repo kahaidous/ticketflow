@@ -46,6 +46,13 @@ public class Notification {
     @Column(nullable = false)
     private Long customerId;
 
+    /**
+     * The Keycloak "sub" of the customer: the REAL owner. The API only returns the notifications whose owner is the
+     * caller. Nullable: an event published before the security step has no sub, its notification is visible to nobody.
+     */
+    @Column(length = 100)
+    private String customerSub;
+
     @Column(nullable = false)
     private Long bookingId;
 
@@ -69,10 +76,16 @@ public class Notification {
         }
     }
 
+    /** True when the notification belongs to the user whose Keycloak id is {@code sub}. */
+    public boolean isOwnedBy(String sub) {
+        return customerSub != null && customerSub.equals(sub);
+    }
+
     public boolean isRead() { return readAt != null; }
 
     public  Notification(String eventId, NotificationType type, Long customerId, Long bookingId,
-                 String title, String message, Instant createdAt) {
+                 String title, String message, Instant createdAt, String customerSub) {
+        this.customerSub = customerSub;
         this.eventId = eventId;
         this.type = type;
         this.customerId = customerId;

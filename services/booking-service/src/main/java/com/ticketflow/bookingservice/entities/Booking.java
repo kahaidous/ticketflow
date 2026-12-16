@@ -27,9 +27,16 @@ public class Booking {
     @Column(nullable = false, length = 150)
     private String eventTitle;
 
-    /** Not checked against customer-service yet: the identity comes from the token in a later step. */
+    /** A business reference given by the client (for the notifications). It is NOT used for security: see customerSub. */
     @Column(nullable = false)
     private Long customerId;
+
+    /**
+     * The Keycloak "sub" of the user who booked: the REAL owner. Only this user (or an ADMIN) may read, pay or cancel
+     * the booking. Nullable: bookings created before the security step have no owner, so only an ADMIN can touch them.
+     */
+    @Column(length = 100)
+    private String customerSub;
 
     @Column(nullable = false)
     private int quantity;
@@ -67,6 +74,18 @@ public class Booking {
         this.createdAt = createdAt;
     }
 
+    /** Same as above, and remembers WHO booked (the "sub" claim of the token). */
+    public Booking(Long eventId, String eventTitle, Long customerId, int quantity,
+                   BigDecimal unitPrice, Instant createdAt, String customerSub) {
+        this(eventId, eventTitle, customerId, quantity, unitPrice, createdAt);
+        this.customerSub = customerSub;
+    }
+
+    /** True when the booking belongs to the user whose Keycloak id is {@code sub}. */
+    public boolean isOwnedBy(String sub) {
+        return customerSub != null && customerSub.equals(sub);
+    }
+
     /** PENDING -> CONFIRMED, once the payment succeeded. A free booking has no payment (paymentId null). */
     public void confirm(Long paymentId) {
         if (status != BookingStatus.PENDING) {
@@ -88,6 +107,7 @@ public class Booking {
     public Long getEventId() { return eventId; }
     public String getEventTitle() { return eventTitle; }
     public Long getCustomerId() { return customerId; }
+    public String getCustomerSub() { return customerSub; }
     public int getQuantity() { return quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public BigDecimal getTotalPrice() { return totalPrice; }

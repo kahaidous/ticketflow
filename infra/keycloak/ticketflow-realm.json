@@ -1,0 +1,128 @@
+{
+  "realm": "ticketflow",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMIN",
+        "description": "Supervise tous les événements et gère les comptes"
+      },
+      {
+        "name": "ORGANIZER",
+        "description": "Crée et gère ses propres événements"
+      },
+      {
+        "name": "CUSTOMER",
+        "description": "Réserve et paie des places"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "salma",
+      "email": "salma@example.com",
+      "firstName": "Salma",
+      "lastName": "Benali",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "salma",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "CUSTOMER"
+      ]
+    },
+    {
+      "username": "youssef",
+      "email": "youssef@example.com",
+      "firstName": "Youssef",
+      "lastName": "El Fassi",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "youssef",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "CUSTOMER"
+      ]
+    },
+    {
+      "username": "karim",
+      "email": "karim@example.com",
+      "firstName": "Karim",
+      "lastName": "Alaoui",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "karim",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ORGANIZER"
+      ]
+    },
+    {
+      "username": "amina",
+      "email": "amina@example.com",
+      "firstName": "Amina",
+      "lastName": "Idrissi",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "amina",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "ticketflow-cli",
+      "name": "Client de test (curl, développement seulement)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "web-frontend",
+      "name": "Application Angular",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    }
+  ]
+}

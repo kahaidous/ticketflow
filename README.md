@@ -22,6 +22,7 @@ composants déjà présents des éléments planifiés et des choix restant à va
 - **Resilience**: circuit breaker, retry, timeout, bulkhead and fallbacks (Resilience4J)
 - **Event-driven architecture**: asynchronous messaging with Apache Kafka
 - **Distributed transactions**: Saga pattern, Outbox pattern, idempotency
+- **Security**: OAuth2 / OpenID Connect with Keycloak, JWT validation on every service, roles and ownership checks, token relay
 - **Containerization**: Docker and Docker Compose
 - **AI integration** *(later)*: natural-language search and RAG assistant with Spring AI
 
@@ -29,36 +30,37 @@ composants déjà présents des éléments planifiés et des choix restant à va
 
 | Module | Role | Key technology                                         | Status |
 |---|---|--------------------------------------------------------|---|
-| `customer-service` | Customer profiles (CRUD) | Spring Web, JPA                                        | Done |
-| `api-gateway` | Single entry point, routing, rate limiting | Spring Cloud Gateway                                   | Done |
+| `customer-service` | Customer profiles (CRUD), back-office only (ADMIN) | Spring Web, JPA, Spring Security | Done |
+| `api-gateway` | Single entry point, routing, first line of defence (JWT validation), CORS for the web client | Spring Cloud Gateway, Spring Security (WebFlux) | Done |
 | `discovery-server` | Service registry | Eureka                                                 | Done |
-| `event-service` | Events catalog (create, publish, close) | Spring Web, JPA                                        | Done |
+| `event-service` | Events catalog (create, publish, close); public read, ORGANIZER/ADMIN write, an organizer only manages his own events | Spring Web, JPA, Spring Security | Done |
 | `config-server` | Centralized configuration | Spring Cloud Config                                    | Done |
-| `booking-service` | Booking, seat counting, payment orchestration; calls `event-service` and `payment-service` | Spring Web, JPA, OpenFeign, Resilience4J               | Done |
-| `payment-service` | Simulated payment provider (outcome driven by the card token), idempotent charge and refund | Spring Web, JPA                                        | Done |
-| `notification-service` | Confirmation emails/SMS | Kafka consumer                                         | Planned |
-| `web-frontend` | Event catalog and customer booking journey | Angular                                                | Planned |
+| `booking-service` | Booking, seat counting, payment orchestration; calls `event-service` and `payment-service` (forwarding the user's token); a customer only sees and changes his own bookings | Spring Web, JPA, OpenFeign, Resilience4J, Kafka producer, Spring Security | Done |
+| `payment-service` | Simulated payment provider (outcome driven by the card token), idempotent charge and refund; authenticated callers only | Spring Web, JPA, Spring Security | Done |
+| `notification-service` | In-app notifications (list, unread count, live stream) built from booking events; each user only reads his own | Kafka consumer, Spring Web, JPA, SSE, Spring Security | Done |
+| `keycloak` | Identity provider: login, tokens, roles `ADMIN` / `ORGANIZER` / `CUSTOMER` (realm `ticketflow`, imported from `infra/keycloak/`) | Keycloak 26, OAuth2 / OIDC | Done |
+| `web-frontend` | Event catalog and customer booking journey, login through Keycloak (Authorization Code + PKCE) | Angular, angular-auth-oidc-client | Planned (TP9: authentication) |
 | `ai-assistant-service` | Read-only assistant via Telegram | Cloud AI provider + Telegram Bot API (to be confirmed) | Planned |
 
 ## Roadmap
 
-Each step is developed on a `feature/step-XX-...` branch and frozen with a `step-XX-...` tag once merged. The numbering follows the cahier des charges; only steps already tagged are available.
+Each step is developed on a `feature/step-XX-...` branch and frozen with a `step-XX-...` tag once merged. The numbering follows the cahier des charges; only steps already tagged are available. ✅ marks the steps that are done.
 
 | Step | Content |
 |---|---|
-| `step-00-setup` | Parent POM, repo structure, CI |
-| `step-01-customer-service` | First business service |
-| `step-02-gateway-static` | Gateway with static routes |
-| `step-03-discovery` | Eureka + load-balanced routing |
-| `step-04-event-service` | Second business service |
-| `step-05-config` | Config Server |
-| `step-06-booking-feign` | booking-service + OpenFeign (synchronous call to event-service) |
-| `step-07-persistence` | PostgreSQL for event-service and booking-service (Docker volume, Testcontainers) |
-| `step-08-resilience` | Resilience4J: circuit breaker on the booking -> event call |
-| `step-09-payment` | Simulated payment service, booking pays through it |
-| `step-10-notification-kafka` | notification-service + first Kafka flow (payment/booking events, idempotent consumer) |
+| ✅ `step-00-setup` | Parent POM, repo structure, CI |
+| ✅ `step-01-customer-service` | First business service |
+| ✅ `step-02-gateway-static` | Gateway with static routes |
+| ✅ `step-03-discovery` | Eureka + load-balanced routing |
+| ✅ `step-04-event-service` | Second business service |
+| ✅ `step-05-config` | Config Server |
+| ✅ `step-06-booking-feign` | booking-service + OpenFeign (synchronous call to event-service) |
+| ✅ `step-07-persistence` | PostgreSQL for event-service and booking-service (Docker volume, Testcontainers) |
+| ✅ `step-08-resilience` | Resilience4J: circuit breaker on the booking -> event call |
+| ✅ `step-09-payment` | Simulated payment service, booking pays through it |
+| ✅ `step-10-notification-kafka` | notification-service + first Kafka flow (payment/booking events, idempotent consumer) |
 | `step-11-api-contract` | `/api/v1`, OpenAPI, explicit gateway routes |
-| `step-12-security` | Keycloak, JWT, roles |
+| ✅ `step-12-security` | Keycloak, JWT validation on the gateway and every service, roles, ownership by token `sub`, token relay |
 | `step-13-catalog` | Catalog features (search, pagination), Flyway migrations |
 | `step-14-customer-profile` | Customer profile bound to the identity |
 | `step-15-saga` | Saga, idempotency, outbox, DLT |
@@ -77,17 +79,39 @@ To follow a lesson, check out its tag: `git checkout step-01-customer-service`.
 Start order with Docker Compose is handled for you: postgres and config-server, discovery-server, then the services.
 event-service, booking-service and payment-service (and customer-service) store their data in PostgreSQL (one database each, volume `postgres-data`).
 
+## Security
+
+Every request goes through the gateway, which rejects calls without a valid token. **Each microservice validates the token again** and applies its own rules: the gateway is the first line of defence, not the only one.
+
+    Client ──(1) login──▶ Keycloak ──(2) signed JWT──▶ Client
+    Client ──(3) Authorization: Bearer <JWT>──▶ api-gateway ──▶ microservice
+                                                  │               │
+                                                  └─ validates the JWT (signature, expiry, issuer)
+                                                                  └─ checks the role and the owner (token "sub")
+
+| Role | Can |
+|---|---|
+| anonymous | read the events catalogue |
+| `CUSTOMER` | book, pay and cancel **his own** bookings, read his own notifications |
+| `ORGANIZER` | create, update and publish **his own** events |
+| `ADMIN` | everything, including the customer API and the actuator endpoints |
+
+- Tokens live 5 minutes; a web client renews them with the refresh token.
+- Ownership is based on the Keycloak `sub` claim, never on an id sent by the client.
+- booking-service forwards the user's token to event-service and payment-service (token relay). Known limit: a production system would use a service account (`client_credentials`) for service-to-service calls.
+- Keycloak admin console: http://localhost:8180 (administrator set by `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` in `infra/.env`). The realm, roles and the four **development-only** test users (salma, youssef, karim, amina) are imported from `infra/keycloak/ticketflow-realm.json`. Never reuse these accounts or passwords outside a local environment.
+
 ## Tech stack
 
-Java 21 · Spring Boot 4 · Spring Cloud 2025.1 · Resilience4J · Apache Kafka ·
-PostgreSQL · Docker / Docker Compose · Spring AI (later)
+Java 21 · Spring Boot 4 · Spring Cloud 2025.1 · Spring Security (OAuth2 resource server) · Keycloak · Resilience4J · Apache Kafka ·
+PostgreSQL · Docker / Docker Compose · Angular (in progress) · Spring AI (later)
 
 ## Repository structure
 
     ticketflow/
     ├── docs/            # lessons, ADRs, templates
-    ├── infra/           # docker-compose and infrastructure config
-    ├── config-repo/     # configuration served by the config server
+    ├── infra/           # docker-compose, Keycloak realm (infra/keycloak) and database init scripts
+    ├── config-repo/     # local copy of the configuration (the Config Server reads a Git repository, see below)
     └── services/        # one folder per microservice, each with its own README
 
 Every module is independently runnable and testable, and documents itself in
@@ -100,6 +124,29 @@ Prerequisites: JDK 21, Maven (or the included wrapper), Docker.
     git clone https://github.com/<your-user>/ticketflow.git
     cd ticketflow
     mvn clean verify
+
+Run the whole stack with Docker Compose:
+
+    cd infra
+    # infra/.env (never committed) must define CONFIG_GIT_URI, the Git repository read by the Config Server,
+    # for example CONFIG_GIT_URI=https://github.com/<your-user>/ticketflow-config.git
+    docker compose up -d --build
+
+| URL | What |
+|---|---|
+| http://localhost:8080 | API gateway (entry point: `/<service-name>/api/...`) |
+| http://localhost:8180 | Keycloak |
+| http://localhost:8761 | Eureka dashboard |
+| http://localhost:8888 | Config Server |
+
+Get a token for a development user and call the API:
+
+    TOKEN=$(curl -s -X POST http://localhost:8180/realms/ticketflow/protocol/openid-connect/token \
+      -d grant_type=password -d client_id=ticketflow-cli -d username=salma -d password=salma \
+      | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+    curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/booking-service/api/bookings
+
+The `ticketflow-cli` client (password grant) exists for local tests only; web applications use the Authorization Code flow with PKCE.
 
 ## Who is this for?
 

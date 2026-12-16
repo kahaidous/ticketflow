@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -30,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -46,6 +48,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(properties = "eureka.client.enabled=false")
 @AutoConfigureMockMvc
+// Security: every request runs as Salma (a CUSTOMER). The ownership rules are tested in BookingSecurityTest.
+@WithMockUser(username = "salma-sub", roles = "CUSTOMER")
 class BookingApiTest {
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
@@ -95,7 +99,8 @@ class BookingApiTest {
     }
 
     private int book(Long eventId, long customerId, int quantity) throws Exception {
-        return mockMvc.perform(post("/api/bookings")
+        // .with(user(...)): the concurrency test calls this from other threads, which do not inherit @WithMockUser
+        return mockMvc.perform(post("/api/bookings").with(user("salma-sub").roles("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON).content(body(eventId, customerId, quantity)))
                 .andReturn().getResponse().getStatus();
     }
@@ -263,10 +268,12 @@ class BookingApiTest {
         bookedId(event, customer, 2);
         bookedId(event, customer + 1, 1);
 
-        mockMvc.perform(get("/api/bookings").param("customerId", String.valueOf(customer)))
+        // as an ADMIN: he sees every booking and may filter by customerId (a CUSTOMER only sees his own)
+        mockMvc.perform(get("/api/bookings").with(user("amina-sub").roles("ADMIN"))
+                        .param("customerId", String.valueOf(customer)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
-        mockMvc.perform(get("/api/bookings"))
+        mockMvc.perform(get("/api/bookings").with(user("amina-sub").roles("ADMIN")))
                 .andExpect(status().isOk());
     }
 }

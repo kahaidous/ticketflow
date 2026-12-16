@@ -81,14 +81,14 @@ class NotificationServiceTest {
     void markingAsReadIsIdempotentAndUpdatesTheUnreadCount() {
         Long id = service.handle(event("e-1", "PaymentSucceeded", 2L, 42L)).orElseThrow().getId();
         service.handle(event("e-2", "PaymentFailed", 2L, 43L));
-        assertThat(service.unreadCount(2L)).isEqualTo(2);
+        assertThat(service.unreadCount("sub-2")).isEqualTo(2);
 
-        Notification first = service.markRead(id);
-        Notification second = service.markRead(id);
+        Notification first = service.markRead(id, "sub-2");
+        Notification second = service.markRead(id, "sub-2");
 
         assertThat(first.getReadAt()).isNotNull().isEqualTo(second.getReadAt()); // the first reading date is kept
-        assertThat(service.unreadCount(2L)).isEqualTo(1);
-        assertThat(service.markAllRead(2L)).isEqualTo(1);
-        assertThat(service.unreadCount(2L)).isZero();
+        assertThat(service.unreadCount("sub-2")).isEqualTo(1);
+        assertThat(service.markAllRead("sub-2")).isEqualTo(1);
+        assertThat(service.unreadCount("sub-2")).isZero();
     }
 }

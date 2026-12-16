@@ -27,6 +27,7 @@ public record BookingEvent(String eventId, String eventType, Integer version, In
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Data(Long bookingId, Long customerId, BigDecimal amount, Long paymentId,
-                       String eventTitle, String reason, Boolean refunded) {
+                       String eventTitle, String reason, Boolean refunded,
+                       String customerSub) { // customerSub: Keycloak id of the customer (optional, added in step-12)
     }
 }

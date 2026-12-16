@@ -15,12 +15,14 @@ import com.ticketflow.bookingservice.exceptions.UpstreamUnavailableException;
 import com.ticketflow.bookingservice.messaging.BookingEventPublisher;
 import com.ticketflow.bookingservice.repos.BookingRepo;
 import com.ticketflow.bookingservice.repos.SeatInventoryRepo;
+import com.ticketflow.bookingservice.security.Caller;
 import feign.FeignException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.dao.DataAccessException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -57,8 +59,8 @@ public class BookingService {
         this.publisher = publisher;
     }
 
-    /** Books {@code quantity} seats of an event for a customer. */
-    public Booking book(Long eventId, Long customerId, int quantity) {
+    /** Books {@code quantity} seats of an event. The booking belongs to the caller (the "sub" of his token). */
+    public Booking book(Long eventId, Long customerId, int quantity, Caller caller) {
         EventView event = fetchEvent(eventId);
         if (!"PUBLISHED".equals(event.status())) {
             throw new BookingRuleException("The event is not open for booking");
@@ -77,7 +79,7 @@ public class BookingService {
                 throw new BookingRuleException("Not enough seats left for this event");
             }
             return bookings.save(new Booking(eventId, event.title(), customerId,
-                    quantity, event.price(), Instant.now(clock)));
+                    quantity, event.price(), Instant.now(clock), caller.sub()));
         });
     }
 
@@ -85,8 +87,8 @@ public class BookingService {
      * Cancels a booking and gives its seats back. A paid booking is refunded FIRST: if the refund
      * cannot be done (payment-service down), the booking stays CONFIRMED and the client retries.
      */
-    public Booking cancel(Long id) {
-        Booking current = get(id);
+    public Booking cancel(Long id, Caller caller) {
+        Booking current = getOwned(id, caller);
         boolean refunded = current.getStatus() == BookingStatus.CONFIRMED && current.getPaymentId() != null;
         if (refunded) {
             refund(current.getPaymentId());
@@ -110,8 +112,8 @@ public class BookingService {
      *   <li>payment-service unavailable: CANCELLED, seats released, HTTP 503.</li>
      * </ul>
      */
-    public Booking pay(Long id, String cardToken) {
-        Booking booking = get(id);
+    public Booking pay(Long id, String cardToken, Caller caller) {
+        Booking booking = getOwned(id, caller);
         if (booking.getStatus() == BookingStatus.CONFIRMED) {
             return booking;
         }
@@ -213,13 +215,33 @@ public class BookingService {
                 .orElseGet(() -> AvailabilityResponse.of(eventId, fetchEvent(eventId).capacity(), 0));
     }
 
+    /** Internal read, without any access check (used inside the transactions of this class). */
     public Booking get(Long id) {
         return bookings.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking " + id + " not found"));
     }
 
-    /** All bookings, or only those of one customer. Newest first. */
-    public List<Booking> list(Long customerId) {
+    /**
+     * Reads a booking on behalf of a user. An ADMIN can read any booking, a CUSTOMER only his own: otherwise Spring
+     * Security turns the exception into an HTTP 403. (Checking the ROLE alone would not be enough: Salma and Youssef
+     * are both CUSTOMER, only the owner check stops Youssef from touching Salma's booking.)
+     */
+    public Booking getOwned(Long id, Caller caller) {
+        Booking booking = get(id);
+        if (!caller.admin() && !booking.isOwnedBy(caller.sub())) {
+            throw new AccessDeniedException("This booking belongs to another user");
+        }
+        return booking;
+    }
+
+    /**
+     * An ADMIN sees every booking (optionally filtered by the customerId reference); any other user sees ONLY his
+     * own bookings, whatever filter he sends. Newest first.
+     */
+    public List<Booking> list(Long customerId, Caller caller) {
+        if (!caller.admin()) {
+            return bookings.findByCustomerSubOrderByCreatedAtDescIdDesc(caller.sub());
+        }
         return customerId == null
                 ? bookings.findAllByOrderByCreatedAtDescIdDesc()
                 : bookings.findByCustomerIdOrderByCreatedAtDescIdDesc(customerId);

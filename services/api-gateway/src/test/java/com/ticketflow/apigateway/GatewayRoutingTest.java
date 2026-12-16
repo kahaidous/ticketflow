@@ -17,6 +17,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import reactor.core.publisher.Mono;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -32,6 +37,8 @@ import org.springframework.test.context.DynamicPropertySource;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
         "eureka.client.enabled=false",
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost:9999/realms/test",
+        "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://localhost:9999/realms/test/protocol/openid-connect/certs",
         "spring.cloud.config.enabled=false",
         "spring.config.import=",
         "spring.cloud.gateway.server.webflux.discovery.locator.enabled=true",
@@ -40,6 +47,18 @@ import org.springframework.test.context.DynamicPropertySource;
 })
 class GatewayRoutingTest {
 
+    /**
+     * Replaces the real token validation (which would need Keycloak): any "Bearer ..." token is accepted and
+     * represents Salma, a CUSTOMER. The point of these tests is the gateway rules, not the cryptography.
+     */
+    @TestConfiguration
+    static class FakeTokens {
+        @Bean
+        ReactiveJwtDecoder jwtDecoder() {
+            return token -> Mono.just(Jwt.withTokenValue(token).header("alg", "none").subject("salma-sub")
+                    .claim("realm_access", java.util.Map.of("roles", java.util.List.of("CUSTOMER"))).build());
+        }
+    }
 
 
     private static final AtomicReference<String> lastBackendPath = new AtomicReference<>();
@@ -81,10 +100,18 @@ class GatewayRoutingTest {
 
     private final HttpClient client = HttpClient.newHttpClient();
 
+    /** A call WITH a token (the fake decoder accepts any token). */
     private HttpResponse<String> get(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer test-token")
                 .GET()
                 .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** A call WITHOUT any token. */
+    private HttpResponse<String> getAnonymous(String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
@@ -116,8 +143,26 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void aRequestWithoutTokenIsRejectedByTheGateway() throws Exception {
+        lastBackendPath.set(null);
+
+        assertThat(getAnonymous("/customer-service/api/customers/1").statusCode()).isEqualTo(401);
+        assertThat(lastBackendPath.get()).isNull(); // the backend was never called
+    }
+
+    @Test
+    void readingTheEventCatalogueIsPublicButWritingIsNot() throws Exception {
+        // No "event-service" is declared in this test: a 404 (no route) proves the request passed the security
+        // filter, while a 401 would mean that the gateway rejected it.
+        assertThat(getAnonymous("/event-service/api/events").statusCode()).isEqualTo(404);
+        HttpRequest post = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/event-service/api/events"))
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).header("Content-Type", "application/json").build();
+        assertThat(client.send(post, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void healthEndpointIsUp() throws Exception {
-        HttpResponse<String> response = get("/actuator/health");
+        HttpResponse<String> response = getAnonymous("/actuator/health"); // public: no token
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("UP");
