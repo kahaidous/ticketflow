@@ -132,7 +132,7 @@ public class NotificationService {
             default -> throw new IllegalStateException("Unhandled type " + type); // keeps the switch exhaustive
         }
         return new Notification(eventId, type, data.customerId(), data.bookingId(), title, message,
-                Instant.now(clock));
+                Instant.now(clock), data.customerSub());
     }
 
     private static String amount(BookingEvent.Data data) {
@@ -147,24 +147,28 @@ public class NotificationService {
     // ------------------------------------------------------------------ for the Angular client
 
     /**
-     * The notifications of a customer, newest first. Page numbers start at 0; the size is kept between 1 and
+     * The notifications of a user (Keycloak sub), newest first. Page numbers start at 0; the size is kept between 1 and
      * 100 so that a client cannot ask for the whole table.
      */
-    public Page<Notification> list(Long customerId, boolean unreadOnly, int page, int size) {
+    public Page<Notification> list(String sub, boolean unreadOnly, int page, int size) {
         PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100));
         return unreadOnly
-                ? notifications.findByCustomerIdAndReadAtIsNullOrderByCreatedAtDescIdDesc(customerId, pageable)
-                : notifications.findByCustomerIdOrderByCreatedAtDescIdDesc(customerId, pageable);
+                ? notifications.findByCustomerSubAndReadAtIsNullOrderByCreatedAtDescIdDesc(sub, pageable)
+                : notifications.findByCustomerSubOrderByCreatedAtDescIdDesc(sub, pageable);
     }
 
-    public long unreadCount(Long customerId) {
-        return notifications.countByCustomerIdAndReadAtIsNull(customerId);
+    public long unreadCount(String sub) {
+        return notifications.countByCustomerSubAndReadAtIsNull(sub);
     }
 
-    /** Marks one notification as read. Idempotent. */
-    public Notification markRead(Long id) {
+    /**
+     * Marks one notification as read. Idempotent. A notification of ANOTHER user is answered "not found" (404), not
+     * "forbidden": the caller must not even learn that this id exists.
+     */
+    public Notification markRead(Long id, String sub) {
         return tx.execute(status -> {
             Notification notification = notifications.findById(id)
+                    .filter(n -> n.isOwnedBy(sub))
                     .orElseThrow(() -> new ResourceNotFoundException("Notification " + id + " not found"));
             notification.markRead(Instant.now(clock));
             return notifications.save(notification);
@@ -172,8 +176,8 @@ public class NotificationService {
     }
 
     /** Marks every unread notification of a customer as read. Returns how many changed. */
-    public int markAllRead(Long customerId) {
-        Integer changed = tx.execute(status -> notifications.markAllRead(customerId, Instant.now(clock)));
+    public int markAllRead(String sub) {
+        Integer changed = tx.execute(status -> notifications.markAllRead(sub, Instant.now(clock)));
         return changed == null ? 0 : changed;
     }
 }

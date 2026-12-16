@@ -16,7 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Live push to the browsers, with Server-Sent Events (SSE): the Angular app opens ONE long HTTP request
- * ({@code new EventSource(".../api/notifications/stream?customerId=2")}) and the server writes an event on it
+ * ({@code new EventSource(".../api/notifications/stream")}) and the server writes an event on it
  * each time a notification is created for that customer. One direction (server to browser), plain HTTP, and
  * the browser reconnects by itself: simpler than WebSocket for a notification bell.
  * <p>
@@ -33,32 +33,35 @@ public class NotificationStream {
     /** A connection is closed after 30 minutes; the browser then reconnects automatically. */
     private static final long TIMEOUT_MS = Duration.ofMinutes(30).toMillis();
 
-    private final Map<Long, Set<SseEmitter>> emittersByCustomer = new ConcurrentHashMap<>();
+    private final Map<String, Set<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
 
-    /** Opens a stream for a customer. Called by the controller, which returns the emitter to Spring MVC. */
-    public SseEmitter subscribe(Long customerId) {
+    /** Opens a stream for a user (Keycloak sub). Called by the controller, which returns the emitter to Spring MVC. */
+    public SseEmitter subscribe(String sub) {
         SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
-        emittersByCustomer.compute(customerId, (id, current) -> {
+        emittersByUser.compute(sub, (id, current) -> {
             Set<SseEmitter> emitters = (current == null) ? new CopyOnWriteArraySet<>() : current;
             emitters.add(emitter);
             return emitters;
         });
         // Forget the connection when it ends, whatever the reason (client left, timeout, error)
-        emitter.onCompletion(() -> remove(customerId, emitter));
-        emitter.onTimeout(() -> remove(customerId, emitter));
-        emitter.onError(error -> remove(customerId, emitter));
+        emitter.onCompletion(() -> remove(sub, emitter));
+        emitter.onTimeout(() -> remove(sub, emitter));
+        emitter.onError(error -> remove(sub, emitter));
         try {
             // A first event right away: the browser knows the connection is open
             emitter.send(SseEmitter.event().name("connected").data("ok"));
         } catch (IOException | IllegalStateException e) {
-            remove(customerId, emitter);
+            remove(sub, emitter);
         }
         return emitter;
     }
 
     /** Pushes a new notification to every open stream of its customer. Silent if nobody is connected. */
     public void publish(Notification notification) {
-        Set<SseEmitter> emitters = emittersByCustomer.get(notification.getCustomerId());
+        if (notification.getCustomerSub() == null) {
+            return; // no known owner: nobody to push to
+        }
+        Set<SseEmitter> emitters = emittersByUser.get(notification.getCustomerSub());
         if (emitters == null) {
             return;
         }
@@ -71,14 +74,14 @@ public class NotificationStream {
                         .data(payload, MediaType.APPLICATION_JSON));
             } catch (IOException | IllegalStateException e) {
                 // The browser is gone: drop the connection, never fail the processing of the Kafka event
-                log.debug("Dropping a closed stream of customer {}", notification.getCustomerId());
-                remove(notification.getCustomerId(), emitter);
+                log.debug("Dropping a closed stream of user {}", notification.getCustomerSub());
+                remove(notification.getCustomerSub(), emitter);
             }
         }
     }
 
-    private void remove(Long customerId, SseEmitter emitter) {
-        emittersByCustomer.computeIfPresent(customerId, (id, emitters) -> {
+    private void remove(String sub, SseEmitter emitter) {
+        emittersByUser.computeIfPresent(sub, (id, emitters) -> {
             emitters.remove(emitter);
             return emitters.isEmpty() ? null : emitters; // returning null removes the entry
         });

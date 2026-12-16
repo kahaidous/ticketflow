@@ -14,10 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+// Security: the customer API is ADMIN only; the rules themselves are tested in CustomerSecurityTest.
+@WithMockUser(username = "amina-sub", roles = "ADMIN")
 class CustomerControllerTest {
 
     @Autowired

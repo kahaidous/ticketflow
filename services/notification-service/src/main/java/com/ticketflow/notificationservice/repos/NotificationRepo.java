@@ -14,17 +14,17 @@ public interface NotificationRepo extends JpaRepository<Notification, Long> {
     /** Was this event already turned into a notification? (cheap check before the insert) */
     boolean existsByEventId(String eventId);
 
-    /** The notifications of a customer, newest first. */
-    Page<Notification> findByCustomerIdOrderByCreatedAtDescIdDesc(Long customerId, Pageable pageable);
+    /** The notifications of a user (Keycloak sub), newest first. */
+    Page<Notification> findByCustomerSubOrderByCreatedAtDescIdDesc(String customerSub, Pageable pageable);
 
     /** Same, only those not read yet. */
-    Page<Notification> findByCustomerIdAndReadAtIsNullOrderByCreatedAtDescIdDesc(Long customerId, Pageable pageable);
+    Page<Notification> findByCustomerSubAndReadAtIsNullOrderByCreatedAtDescIdDesc(String customerSub, Pageable pageable);
 
     /** The number shown on the bell icon. */
-    long countByCustomerIdAndReadAtIsNull(Long customerId);
+    long countByCustomerSubAndReadAtIsNull(String customerSub);
 
     /** "Mark all as read" in one statement. Returns how many notifications changed. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Notification n set n.readAt = :now where n.customerId = :customerId and n.readAt is null")
-    int markAllRead(@Param("customerId") Long customerId, @Param("now") Instant now);
+    @Query("update Notification n set n.readAt = :now where n.customerSub = :customerSub and n.readAt is null")
+    int markAllRead(@Param("customerSub") String customerSub, @Param("now") Instant now);
 }
