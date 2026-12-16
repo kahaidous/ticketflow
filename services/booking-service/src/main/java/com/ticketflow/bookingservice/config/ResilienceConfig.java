@@ -9,6 +9,8 @@ import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JConfigB
 import org.springframework.cloud.client.circuitbreaker.Customizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import java.util.concurrent.Executors;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 
 /**
  * Circuit breakers of the two remote dependencies. They are protected as soon as
@@ -53,10 +55,17 @@ public class ResilienceConfig {
         TimeLimiterConfig eventLimiter = TimeLimiterConfig.custom().timeoutDuration(event.timeLimit()).build();
         TimeLimiterConfig paymentLimiter = TimeLimiterConfig.custom().timeoutDuration(payment.timeLimit()).build();
 
-        return factory -> factory.configureDefault(id -> id.startsWith("PaymentClient")
-                ? new Resilience4JConfigBuilder(id)
-                        .circuitBreakerConfig(paymentBreaker).timeLimiterConfig(paymentLimiter).build()
-                : new Resilience4JConfigBuilder(id)
-                        .circuitBreakerConfig(eventBreaker).timeLimiterConfig(eventLimiter).build());
+        return factory -> {
+            // The circuit breaker runs each call in ANOTHER thread (to apply the time limit). The security context
+            // (who is calling) lives in the calling thread, so without this wrapper the thread would not know the user
+            // and the token relay (TokenRelayConfig) would have no token to forward.
+            factory.configureExecutorService(
+                    new DelegatingSecurityContextExecutorService(Executors.newCachedThreadPool()));
+            factory.configureDefault(id -> id.startsWith("PaymentClient")
+                    ? new Resilience4JConfigBuilder(id)
+                            .circuitBreakerConfig(paymentBreaker).timeLimiterConfig(paymentLimiter).build()
+                    : new Resilience4JConfigBuilder(id)
+                            .circuitBreakerConfig(eventBreaker).timeLimiterConfig(eventLimiter).build());
+        };
     }
 }

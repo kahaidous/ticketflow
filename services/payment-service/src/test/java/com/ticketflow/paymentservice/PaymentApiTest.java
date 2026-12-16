@@ -15,11 +15,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** The simulated provider decides from the card token, so every case can be produced on demand. */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Security: the calls run as an ADMIN (allowed everywhere). The rules are tested in PaymentSecurityTest.
+@WithMockUser(username = "amina-sub", roles = "ADMIN")
 class PaymentApiTest {
 
     /** Each test uses its own booking id: the database is shared by the whole class. */

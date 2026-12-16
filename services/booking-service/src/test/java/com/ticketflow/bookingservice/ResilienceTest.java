@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -40,6 +41,8 @@ import org.springframework.test.web.servlet.MockMvc;
         "ticketflow.resilience.event-service.wait-in-open-state=1s"})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+// Security: every request runs as Salma (a CUSTOMER). The ownership rules are tested in BookingSecurityTest.
+@WithMockUser(username = "salma-sub", roles = "CUSTOMER")
 class ResilienceTest {
 
     private enum Mode { UP, DOWN, UNKNOWN_EVENT }

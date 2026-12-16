@@ -24,6 +24,8 @@ public record BookingEventMessage(String eventId, String eventType, int version,
                        Long paymentId,
                        String eventTitle,
                        String reason,
-                       Boolean refunded) {
+                       Boolean refunded,
+                       // Keycloak id of the customer: the notifications are shown to this user only (optional field, format stays v1)
+                       String customerSub) {
     }
 }

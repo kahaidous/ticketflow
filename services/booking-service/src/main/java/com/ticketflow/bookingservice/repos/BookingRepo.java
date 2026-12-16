@@ -8,5 +8,8 @@ public interface BookingRepo extends JpaRepository<Booking, Long> {
 
     List<Booking> findByCustomerIdOrderByCreatedAtDescIdDesc(Long customerId);
 
+    /** The bookings of ONE user (identified by the Keycloak sub): what a CUSTOMER is allowed to list. */
+    List<Booking> findByCustomerSubOrderByCreatedAtDescIdDesc(String customerSub);
+
     List<Booking> findAllByOrderByCreatedAtDescIdDesc();
 }

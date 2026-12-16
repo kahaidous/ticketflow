@@ -56,7 +56,7 @@ public class KafkaBookingEventPublisher implements BookingEventPublisher {
                     FORMAT_VERSION,
                     Instant.now(clock).toString(),
                     new BookingEventMessage.Data(booking.getId(), booking.getCustomerId(), booking.getTotalPrice(),
-                            paymentId, booking.getEventTitle(), reason, refunded));
+                            paymentId, booking.getEventTitle(), reason, refunded, booking.getCustomerSub()));
             String key = String.valueOf(booking.getId());
 
             kafka.send(topic, key, mapper.writeValueAsString(message))
