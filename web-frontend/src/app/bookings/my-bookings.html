@@ -1,0 +1,38 @@
+<section class="container section">
+  <h1 class="section-title">Mes réservations</h1>
+  <p class="section-sub">Vous ne voyez que vos propres réservations : le serveur filtre d'après votre jeton.</p>
+
+  @if (message(); as m) { <div class="notice" [class.error]="!m.ok" role="status">{{ m.text }}</div> }
+
+  <div class="pay-opts">
+    <label for="card">Moyen de paiement (simulation)</label>
+    <select id="card" [(ngModel)]="cardToken" name="card">
+      @for (t of tokens; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+    </select>
+  </div>
+
+  @if (loading()) {
+    <div class="empty">Chargement…</div>
+  } @else if (bookings().length === 0) {
+    <div class="empty">Aucune réservation pour l'instant.</div>
+  } @else {
+    <ul class="list">
+      @for (b of bookings(); track b.id) {
+        <li class="card row">
+          <div>
+            <h3>{{ b.eventTitle }}</h3>
+            <p class="meta">Réservation n°{{ b.id }} · {{ b.quantity }} place(s) · créée le {{ full(b.createdAt) }}</p>
+          </div>
+          <div class="right">
+            <b class="price">{{ mad(b.totalPrice) }}</b>
+            <span class="badge" [class]="'badge ' + badge(b.status)">{{ b.status }}</span>
+            <div class="actions">
+              @if (b.status === 'PENDING') { <button class="btn btn-primary btn-sm" (click)="pay(b.id)">Payer</button> }
+              @if (b.status !== 'CANCELLED') { <button class="btn btn-danger btn-sm" (click)="cancel(b.id)">Annuler</button> }
+            </div>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</section>

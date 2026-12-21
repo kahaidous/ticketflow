@@ -1,0 +1,75 @@
+/* TicketFlow – thème violet (structure inspirée d'une billetterie d'événements). Tout se règle ici, avec les variables. */
+:root {
+  --violet-950: #2e1065;
+  --violet-900: #4c1d95;
+  --violet-700: #6d28d9;   /* couleur principale */
+  --violet-600: #7c3aed;
+  --violet-500: #8b5cf6;
+  --violet-300: #c4b5fd;
+  --violet-100: #ede9fe;
+  --violet-50: #f5f3ff;
+  --ink: #1f1637;
+  --muted: #6b6485;
+  --line: #e4def5;
+  --ok: #16a34a;
+  --danger: #dc2626;
+  --warn: #d97706;
+  --radius: 14px;
+  --shadow: 0 6px 24px rgba(76, 29, 149, .12);
+  --max: 1180px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  color: var(--ink);
+  background: #fff;
+  line-height: 1.5;
+}
+a { color: var(--violet-700); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { line-height: 1.15; margin: 0 0 .5rem; }
+.container { max-width: var(--max); margin: 0 auto; padding: 0 1.25rem; }
+.section { padding: 3rem 0; }
+.section-title { font-size: 1.8rem; font-weight: 800; letter-spacing: -.02em; }
+.section-sub { color: var(--muted); margin: 0 0 1.5rem; }
+
+/* Boutons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  padding: .65rem 1.2rem; border-radius: 999px; border: 2px solid transparent;
+  font: inherit; font-weight: 700; cursor: pointer; transition: .15s;
+}
+.btn-primary { background: var(--violet-700); color: #fff; }
+.btn-primary:hover { background: var(--violet-900); text-decoration: none; }
+.btn-ghost { background: transparent; color: var(--violet-700); border-color: var(--violet-300); }
+.btn-ghost:hover { background: var(--violet-50); text-decoration: none; }
+.btn-light { background: #fff; color: var(--violet-900); }
+.btn-danger { background: #fff; color: var(--danger); border-color: #fecaca; }
+.btn-sm { padding: .4rem .85rem; font-size: .85rem; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Formulaires */
+input, select {
+  font: inherit; padding: 0 .8rem; height: 2.9rem; box-sizing: border-box; line-height: normal;
+  border: 1.5px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+}
+/* Le sélecteur de date et la liste déroulante gardent la même hauteur que les champs texte */
+input[type="date"], input[type="datetime-local"], select { appearance: none; -webkit-appearance: none; min-width: 0; }
+select { padding-right: 2rem; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236b5b95' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right .8rem center; }
+input:focus, select:focus { outline: 3px solid var(--violet-100); border-color: var(--violet-500); }
+label { font-size: .8rem; font-weight: 700; line-height: 1.2; color: var(--muted); display: block; margin-bottom: .35rem; }
+
+/* Pastilles et statuts */
+.chip { padding: .45rem 1rem; border-radius: 999px; border: 1.5px solid var(--line); background: #fff; font-weight: 600; cursor: pointer; color: var(--ink); }
+.chip.active, .chip:hover { background: var(--violet-700); border-color: var(--violet-700); color: #fff; }
+.badge { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 700; background: var(--violet-100); color: var(--violet-900); }
+.badge.ok { background: #dcfce7; color: #166534; }
+.badge.warn { background: #fef3c7; color: #92400e; }
+.badge.bad { background: #fee2e2; color: #991b1b; }
+
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.notice { padding: .8rem 1rem; border-radius: 10px; background: var(--violet-50); border: 1px solid var(--violet-100); color: var(--violet-900); }
+.notice.error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.empty { text-align: center; color: var(--muted); padding: 2.5rem 1rem; }

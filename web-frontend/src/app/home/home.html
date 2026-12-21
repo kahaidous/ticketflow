@@ -1,0 +1,118 @@
+<!-- HERO -->
+<section class="hero">
+  <div class="container">
+    <h1>Vivez plus.<br>Sortez plus.</h1>
+    <p class="lead">Concerts, festivals, théâtre : réservez vos places en toute sécurité.</p>
+    <div class="stats">
+      <div><b>{{ published().length }}</b><span>événements</span></div>
+      <div><b>{{ venues().length }}</b><span>lieux</span></div>
+      <div><b>100 %</b><span>billets sécurisés</span></div>
+    </div>
+
+    <form class="search card" (submit)="$event.preventDefault()">
+      <div class="f grow">
+        <label for="q">Que cherchez-vous ?</label>
+        <input id="q" type="search" placeholder="Artiste, événement, lieu…" [ngModel]="text()" (ngModelChange)="text.set($event)" name="q">
+      </div>
+      <div class="f">
+        <label for="v">Lieu</label>
+        <select id="v" [ngModel]="venue()" (ngModelChange)="venue.set($event)" name="v">
+          <option value="">Tous les lieux</option>
+          @for (v of venues(); track v) { <option [value]="v">{{ v }}</option> }
+        </select>
+      </div>
+      <div class="f">
+        <label for="d">À partir du</label>
+        <input id="d" type="date" [min]="today" [ngModel]="from()" (ngModelChange)="from.set($event)" name="d">
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- LISTE -->
+<section class="container section">
+  <h2 class="section-title">Les expériences du moment</h2>
+  <p class="section-sub">{{ filtered().length }} événement(s) à venir</p>
+
+  <div class="chips">
+    <button class="chip" [class.active]="!venue()" (click)="venue.set('')">Tous</button>
+    @for (v of venues(); track v) {
+      <button class="chip" [class.active]="venue() === v" (click)="venue.set(v)">{{ v }}</button>
+    }
+  </div>
+
+  @if (message(); as m) { <div class="notice" [class.error]="!m.ok" role="status">{{ m.text }}</div> }
+
+  @if (loading()) {
+    <div class="empty">Chargement…</div>
+  } @else if (loadError()) {
+    <div class="notice error">{{ loadError() }}</div>
+  } @else if (filtered().length === 0) {
+    <div class="empty">Aucun événement ne correspond à votre recherche.</div>
+  } @else {
+    <ul class="list">
+      @for (e of filtered(); track e.id) {
+        <li class="row card">
+          <div class="date"><b>{{ day(e.startsAt) }}</b><span>{{ month(e.startsAt) }}</span></div>
+          <div class="info">
+            <span class="badge">{{ e.venue }}</span>
+            <h3>{{ e.title }}</h3>
+            <p class="when">{{ full(e.startsAt) }} · {{ e.capacity }} places</p>
+          </div>
+          <div class="buy">
+            <span class="from">à partir de</span>
+            <b class="price">{{ mad(e.price) }}</b>
+            @if (auth.authenticated() && !canBook()) {
+              <span class="hint">Réservation réservée aux clients</span>
+            } @else {
+              <button class="btn btn-primary" (click)="choose(e)">
+                {{ auth.authenticated() ? 'Choisir mes places' : 'Se connecter pour réserver' }}
+              </button>
+            }
+          </div>
+
+          @if (openId() === e.id) {
+            <div class="picker">
+              <div>
+                <label for="qty{{ e.id }}">Nombre de places</label>
+                <select id="qty{{ e.id }}" [ngModel]="quantity()" (ngModelChange)="quantity.set(+$event)" name="qty{{ e.id }}">
+                  @for (n of [1, 2, 3, 4, 5, 6]; track n) { <option [value]="n">{{ n }}</option> }
+                </select>
+              </div>
+              <div class="total">Total : <b>{{ mad(e.price * quantity()) }}</b></div>
+              <button class="btn btn-primary" (click)="book(e)">Réserver</button>
+              <button class="btn btn-ghost" (click)="openId.set(null)">Annuler</button>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+</section>
+
+<!-- COMMENT ÇA MARCHE -->
+<section class="steps">
+  <div class="container">
+    <h2 class="section-title">Votre sortie en trois étapes</h2>
+    <div class="grid3">
+      <div class="step"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M14 5v14" stroke-dasharray="2 3"/></svg></span><span class="n">01</span><h3>Choisissez</h3><p>Parcourez les événements publiés et sélectionnez vos places.</p></div>
+      <div class="step"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg></span><span class="n">02</span><h3>Payez</h3><p>Paiement sécurisé depuis « Mes réservations » ; vos places sont libérées si le paiement échoue.</p></div>
+      <div class="step"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></span><span class="n">03</span><h3>Suivez</h3><p>Chaque étape déclenche une notification en direct dans la cloche.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ORGANISATEURS -->
+<section class="container section">
+  <div class="pitch">
+    <div>
+      <h2>Votre évènement mérite de faire salle comble</h2>
+      <ul>
+        <li>Créez et publiez votre événement en quelques clics</li>
+        <li>Gérez uniquement vos propres événements</li>
+        <li>Suivez les réservations en temps réel</li>
+      </ul>
+      <a class="btn btn-light" routerLink="/organizer">Lancer mon évènement</a>
+    </div>
+  </div>
+</section>

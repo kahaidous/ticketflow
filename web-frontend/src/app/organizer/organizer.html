@@ -1,0 +1,48 @@
+<section class="container section">
+  <h1 class="section-title">Espace organisateur</h1>
+  <p class="section-sub">Un événement créé est un <b>brouillon</b> : cliquez sur « Publier » dans la liste ci-dessous pour le rendre visible. Vous ne gérez que <b>vos</b> événements.</p>
+
+  @if (message(); as m) {
+    <div class="notice" [class.error]="!m.ok" role="status">
+      <span>{{ m.text }}</span>
+      @if (justCreated(); as c) { <button class="btn btn-primary btn-sm" (click)="publish(c)">Publier maintenant</button> }
+    </div>
+  }
+
+  <form class="card form" (submit)="$event.preventDefault(); create()">
+    <h2>Créer un événement</h2>
+    <div class="grid">
+      <div class="f span2"><label for="t">Titre</label><input id="t" name="t" required maxlength="150" [(ngModel)]="title"></div>
+      <div class="f"><label for="v">Lieu</label><input id="v" name="v" required [(ngModel)]="venue"></div>
+      <div class="f"><label for="s">Date et heure</label><input id="s" name="s" type="datetime-local" required [min]="minDate" [(ngModel)]="startsAt">
+        @if (pastDate) { <small class="err">La date doit être dans le futur.</small> }
+      </div>
+      <div class="f"><label for="p">Prix (MAD)</label><input id="p" name="p" type="number" min="0" step="0.01" required [(ngModel)]="price"></div>
+      <div class="f"><label for="c">Places</label><input id="c" name="c" type="number" min="1" required [(ngModel)]="capacity"></div>
+      <div class="f span2"><label for="d">Description</label><input id="d" name="d" maxlength="2000" [(ngModel)]="description"></div>
+    </div>
+    <button class="btn btn-primary" type="submit" [disabled]="pastDate">Créer l'événement</button>
+  </form>
+
+  <h2 class="list-title">Mes événements</h2>
+  @if (events().length === 0) {
+    <div class="empty">Vous n'avez encore créé aucun événement.</div>
+  } @else {
+    <ul class="list">
+      @for (e of events(); track e.id) {
+        <li class="card row" [class.draft]="e.status === 'DRAFT'">
+          <div>
+            <h3>{{ e.title }}</h3>
+            @if (e.status === 'DRAFT') { <p class="hint">Brouillon : invisible du public tant que vous ne l'avez pas publié.</p> }
+            <p class="meta">n°{{ e.id }} · {{ e.venue }} · {{ full(e.startsAt) }} · {{ e.capacity }} places · {{ mad(e.price) }}</p>
+          </div>
+          <div class="right">
+            <span [class]="'badge ' + badge(e.status)">{{ label(e.status) }}</span>
+            @if (e.status === 'DRAFT') { <button class="btn btn-primary btn-sm" (click)="publish(e)">Publier</button> }
+            @if (e.status === 'PUBLISHED') { <button class="btn btn-ghost btn-sm" (click)="close(e)">Clore</button> }
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</section>

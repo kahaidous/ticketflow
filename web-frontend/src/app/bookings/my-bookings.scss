@@ -1,0 +1,8 @@
+.pay-opts { margin: 1rem 0; max-width: 280px; display: grid; }
+.list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: 1rem; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.2rem; flex-wrap: wrap; }
+.row h3 { margin: 0 0 .2rem; }
+.meta { color: var(--muted); margin: 0; font-size: .9rem; }
+.right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.price { font-size: 1.2rem; color: var(--violet-900); }
+.actions { display: flex; gap: .5rem; }
