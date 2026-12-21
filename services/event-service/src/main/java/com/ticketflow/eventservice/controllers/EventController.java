@@ -37,6 +37,15 @@ public class EventController {
         return ResponseEntity.created(location).body(created);
     }
 
+    /**
+     * "My events": every event I manage, drafts included (ORGANIZER or ADMIN, see SecurityConfig).
+     * The literal path "/mine" wins over "/{id}", so it is never read as an id.
+     */
+    @GetMapping("/mine")
+    List<EventResponse> mine(Authentication auth) {
+        return service.listManaged(Caller.of(auth)).stream().map(EventResponse::from).toList();
+    }
+
     @GetMapping("/{id}")
     EventResponse get(@PathVariable Long id) {
         return EventResponse.from(service.get(id));

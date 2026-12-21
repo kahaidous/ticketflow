@@ -151,6 +151,12 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void myEventsNeedsAToken() throws Exception {
+        // "mine" lists drafts: unlike the public catalogue, an anonymous call must stop at the gateway (401, not 404)
+        assertThat(getAnonymous("/event-service/api/events/mine").statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void readingTheEventCatalogueIsPublicButWritingIsNot() throws Exception {
         // No "event-service" is declared in this test: a 404 (no route) proves the request passed the security
         // filter, while a 401 would mean that the gateway rejected it.

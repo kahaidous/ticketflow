@@ -87,7 +87,7 @@ class PaymentFlowTest {
     @Test
     void paymentSucceededConfirmsTheBooking() throws Exception {
         long id = newBooking("10.00", 2);
-        when(payments.charge(any())).thenReturn(payment(7, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(7, "SUCCEEDED", null));
 
         mockMvc.perform(post("/api/bookings/" + id + "/pay").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"cardToken\":\"tok_success\"}"))
@@ -96,7 +96,7 @@ class PaymentFlowTest {
                 .andExpect(jsonPath("$.paymentId").value(7));
 
         ArgumentCaptor<ChargeRequest> sent = ArgumentCaptor.forClass(ChargeRequest.class);
-        verify(payments).charge(sent.capture());
+        verify(payments).charge(sent.capture(), any());
         assertThat(sent.getValue().bookingId()).isEqualTo(id);
         assertThat(sent.getValue().amount()).isEqualByComparingTo("20.00");
         assertThat(sent.getValue().cardToken()).isEqualTo("tok_success");
@@ -105,7 +105,7 @@ class PaymentFlowTest {
     @Test
     void refusedCardCancelsTheBookingAnswers402() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(8, "FAILED", "card_declined"));
+        when(payments.charge(any(), any())).thenReturn(payment(8, "FAILED", "card_declined"));
 
         assertThat(pay(id, "{\"cardToken\":\"tok_declined\"}")).isEqualTo(402);
         assertStatus(id, "CANCELLED");
@@ -115,7 +115,7 @@ class PaymentFlowTest {
     void unavailablePaymentServiceCancelsTheBookingAnswers503() throws Exception {
         long id = newBooking("10.00", 1);
         FeignException down = feignError(503);
-        when(payments.charge(any())).thenThrow(down);
+        when(payments.charge(any(), any())).thenThrow(down);
 
         assertThat(pay(id, null)).isEqualTo(503);
         assertStatus(id, "CANCELLED");
@@ -124,11 +124,11 @@ class PaymentFlowTest {
     @Test
     void payingTwiceChargesOnce() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(9, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(9, "SUCCEEDED", null));
 
         assertThat(pay(id, null)).isEqualTo(200);
         assertThat(pay(id, null)).isEqualTo(200);
-        verify(payments, times(1)).charge(any());
+        verify(payments, times(1)).charge(any(), any());
         assertStatus(id, "CONFIRMED");
     }
 
@@ -138,7 +138,7 @@ class PaymentFlowTest {
         mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isOk());
 
         assertThat(pay(id, null)).isEqualTo(409);
-        verify(payments, never()).charge(any());
+        verify(payments, never()).charge(any(), any());
     }
 
     @Test
@@ -148,28 +148,28 @@ class PaymentFlowTest {
         mockMvc.perform(post("/api/bookings/" + id + "/pay"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
-        verify(payments, never()).charge(any());
+        verify(payments, never()).charge(any(), any());
     }
 
     @Test
     void cancellingAConfirmedBookingRefundsIt() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(11, "SUCCEEDED", null));
-        when(payments.refund(11L)).thenReturn(payment(11, "REFUNDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(11, "SUCCEEDED", null));
+        when(payments.refund(eq(11L), any())).thenReturn(payment(11, "REFUNDED", null));
         assertThat(pay(id, null)).isEqualTo(200);
 
         mockMvc.perform(post("/api/bookings/" + id + "/cancel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
-        verify(payments).refund(11L);
+        verify(payments).refund(eq(11L), any());
     }
 
     @Test
     void ifTheRefundFailsTheBookingStaysConfirmed() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(12, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(12, "SUCCEEDED", null));
         FeignException down = feignError(500);
-        when(payments.refund(12L)).thenThrow(down);
+        when(payments.refund(eq(12L), any())).thenThrow(down);
         assertThat(pay(id, null)).isEqualTo(200);
 
         mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isServiceUnavailable());
@@ -180,7 +180,7 @@ class PaymentFlowTest {
     void aPaymentInProgressAnswers409AndKeepsTheBookingPending() throws Exception {
         long id = newBooking("10.00", 1);
         FeignException conflict = feignError(409);
-        when(payments.charge(any())).thenThrow(conflict);
+        when(payments.charge(any(), any())).thenThrow(conflict);
 
         assertThat(pay(id, null)).isEqualTo(409);
         assertStatus(id, "PENDING");
@@ -204,7 +204,7 @@ class PaymentFlowTest {
     @Test
     void aSuccessfulPaymentPublishesPaymentSucceeded() throws Exception {
         long id = newBooking("10.00", 2);
-        when(payments.charge(any())).thenReturn(payment(21, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(21, "SUCCEEDED", null));
 
         assertThat(pay(id, null)).isEqualTo(200);
 
@@ -218,7 +218,7 @@ class PaymentFlowTest {
     @Test
     void aRefusedCardPublishesPaymentFailedWithTheReason() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(22, "FAILED", "card_declined"));
+        when(payments.charge(any(), any())).thenReturn(payment(22, "FAILED", "card_declined"));
 
         assertThat(pay(id, null)).isEqualTo(402);
 
@@ -230,7 +230,7 @@ class PaymentFlowTest {
     void anUnavailablePaymentServicePublishesPaymentFailed() throws Exception {
         long id = newBooking("10.00", 1);
         FeignException down = feignError(503);
-        when(payments.charge(any())).thenThrow(down);
+        when(payments.charge(any(), any())).thenThrow(down);
 
         assertThat(pay(id, null)).isEqualTo(503);
 
@@ -252,7 +252,7 @@ class PaymentFlowTest {
     @Test
     void payingTwicePublishesOnce() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(23, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(23, "SUCCEEDED", null));
 
         assertThat(pay(id, null)).isEqualTo(200);
         assertThat(pay(id, null)).isEqualTo(200);
@@ -263,8 +263,8 @@ class PaymentFlowTest {
     @Test
     void cancellingAConfirmedBookingPublishesBookingCancelledWithRefund() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(24, "SUCCEEDED", null));
-        when(payments.refund(24L)).thenReturn(payment(24, "REFUNDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(24, "SUCCEEDED", null));
+        when(payments.refund(eq(24L), any())).thenReturn(payment(24, "REFUNDED", null));
         assertThat(pay(id, null)).isEqualTo(200);
 
         mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isOk());
@@ -284,9 +284,9 @@ class PaymentFlowTest {
     @Test
     void aFailedRefundPublishesNoCancellation() throws Exception {
         long id = newBooking("10.00", 1);
-        when(payments.charge(any())).thenReturn(payment(25, "SUCCEEDED", null));
+        when(payments.charge(any(), any())).thenReturn(payment(25, "SUCCEEDED", null));
         FeignException down = feignError(500);
-        when(payments.refund(25L)).thenThrow(down);
+        when(payments.refund(eq(25L), any())).thenThrow(down);
         assertThat(pay(id, null)).isEqualTo(200);
 
         mockMvc.perform(post("/api/bookings/" + id + "/cancel")).andExpect(status().isServiceUnavailable());
@@ -298,7 +298,7 @@ class PaymentFlowTest {
     void aPaymentInProgressPublishesNothing() throws Exception {
         long id = newBooking("10.00", 1);
         FeignException conflict = feignError(409);
-        when(payments.charge(any())).thenThrow(conflict);
+        when(payments.charge(any(), any())).thenThrow(conflict);
 
         assertThat(pay(id, null)).isEqualTo(409);
 

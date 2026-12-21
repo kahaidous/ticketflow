@@ -12,6 +12,7 @@ import org.springframework.security.web.SecurityFilterChain;
  * Access rules of event-service (see the rights matrix of the security course).
  *
  * <ul>
+ *   <li>GET /api/events/mine (my events, drafts included): ORGANIZER or ADMIN.</li>
  *   <li>Reading the catalog is public (the booking-service also reads events without a token for now).</li>
  *   <li>Creating, updating, publishing and closing events: ORGANIZER or ADMIN.</li>
  *   <li>Actuator (except the health probe): ADMIN only.</li>
@@ -30,6 +31,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
+                        // "mine" must come BEFORE the public GET rule (first match wins), otherwise it would be public
+                        .requestMatchers(HttpMethod.GET, "/api/events/mine").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/events/**").permitAll()
                         .requestMatchers("/api/events/**").hasAnyRole("ORGANIZER", "ADMIN")
                         .anyRequest().authenticated())

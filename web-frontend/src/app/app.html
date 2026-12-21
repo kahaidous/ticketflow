@@ -1,0 +1,44 @@
+<header class="topbar">
+  <div class="container bar">
+    <a class="logo" routerLink="/">Ticket<b>Flow</b></a>
+
+    <nav class="links">
+      <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Événements</a>
+      @if (auth.hasRole('CUSTOMER')) { <a routerLink="/my-bookings" routerLinkActive="on">Mes réservations</a> }
+      @if (auth.hasRole('ORGANIZER') || auth.hasRole('ADMIN')) {
+        <a routerLink="/organizer" routerLinkActive="on">Espace organisateur</a>
+      }
+    </nav>
+
+    <div class="who">
+      @if (auth.authenticated()) {
+        <app-bell />
+        <span class="user">
+          <span class="avatar">{{ auth.username().charAt(0).toUpperCase() }}</span>
+          <span class="name">{{ auth.username() }}</span>
+          @for (r of auth.roles(); track r) { @if (r === 'ADMIN' || r === 'ORGANIZER' || r === 'CUSTOMER') { <span class="role">{{ r }}</span> } }
+        </span>
+        <button class="btn btn-light btn-sm" (click)="auth.logout()">Se déconnecter</button>
+      } @else {
+        <button class="btn btn-light btn-sm" (click)="auth.login()">S'identifier</button>
+      }
+    </div>
+  </div>
+</header>
+
+<main><router-outlet /></main>
+
+<footer class="footer">
+  <div class="container cols">
+    <div>
+      <div class="logo">Ticket<b>Flow</b></div>
+      <p>Vivez plus. Sortez plus.</p>
+    </div>
+    <div>
+      <h4>Explorer</h4>
+      <a routerLink="/">Tous les événements</a>
+      <a routerLink="/organizer">Pour les organisateurs</a>
+    </div>
+  </div>
+  <div class="container copy">© {{ year }} TicketFlow – projet éducatif</div>
+</footer>

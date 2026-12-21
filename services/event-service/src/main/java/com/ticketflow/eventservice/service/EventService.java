@@ -7,6 +7,7 @@ import com.ticketflow.eventservice.exceptions.EventNotFoundException;
 import com.ticketflow.eventservice.repos.EventRepo;
 import com.ticketflow.eventservice.security.Caller;
 import java.util.List;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,19 @@ public class EventService {
             return repo.findByStatusOrderByStartsAtAsc(EventStatus.PUBLISHED);
         }
         return repo.findByStatusAndVenueIgnoreCaseOrderByStartsAtAsc(EventStatus.PUBLISHED, venue.trim());
+    }
+
+    /**
+     * The events the caller manages, whatever their status (DRAFT, PUBLISHED, CLOSED): an ORGANIZER gets his own,
+     * an ADMIN gets all of them. The public catalog cannot be used for this: it only shows PUBLISHED events,
+     * so a freshly created draft would never be visible to its author.
+     */
+    @Transactional(readOnly = true)
+    public List<Event> listManaged(Caller caller) {
+        if (caller.admin()) {
+            return repo.findAll(Sort.by(Sort.Direction.DESC, "startsAt"));
+        }
+        return repo.findByOrganizerSubOrderByStartsAtDesc(caller.sub());
     }
 
     public Event update(Long id, EventRequest request, Caller caller) {
