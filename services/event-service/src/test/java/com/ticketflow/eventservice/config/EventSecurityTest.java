@@ -104,4 +104,65 @@ class EventSecurityTest {
                         .with(jwt().jwt(j -> j.subject("amina-sub")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
     }
+
+    // ---- "my events": drafts are visible to their author only ----
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor as(String sub, String role) {
+        return jwt().jwt(j -> j.subject(sub)).authorities(new SimpleGrantedAuthority(role));
+    }
+
+    @Test
+    void mineWithoutTokenIs401() throws Exception {
+        mvc.perform(get("/api/events/mine")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void mineAsCustomerIs403() throws Exception {
+        mvc.perform(get("/api/events/mine").with(as("salma-sub", "ROLE_CUSTOMER")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void organizerSeesHisDraftInMineButNotInThePublicCatalog() throws Exception {
+        String id = createAs("karim-mine", "ROLE_ORGANIZER");   // created as DRAFT
+
+        mvc.perform(get("/api/events/mine").with(as("karim-mine", "ROLE_ORGANIZER")))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[?(@.id==" + id + ")].status").value("DRAFT"));
+
+        mvc.perform(get("/api/events"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[?(@.id==" + id + ")]").isEmpty());
+    }
+
+    @Test
+    void anotherOrganizerDoesNotSeeMyDraft() throws Exception {
+        String id = createAs("karim-mine2", "ROLE_ORGANIZER");
+
+        mvc.perform(get("/api/events/mine").with(as("other-mine2", "ROLE_ORGANIZER")))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[?(@.id==" + id + ")]").isEmpty());
+    }
+
+    @Test
+    void adminSeesEveryDraftInMine() throws Exception {
+        String id = createAs("karim-mine3", "ROLE_ORGANIZER");
+
+        mvc.perform(get("/api/events/mine").with(as("amina-sub", "ROLE_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[?(@.id==" + id + ")]").isNotEmpty());
+    }
+
+    @Test
+    void creatingAnEventInThePastIs400() throws Exception {
+        String past = """
+                {"title":"vieux","description":"x","venue":"Casablanca","startsAt":"%s","price":10,"capacity":10}
+                """.formatted(Instant.now().minus(1, ChronoUnit.DAYS));
+        mvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(past)
+                        .with(as("karim-sub", "ROLE_ORGANIZER")))
+                .andExpect(status().isBadRequest());
+    }
 }
