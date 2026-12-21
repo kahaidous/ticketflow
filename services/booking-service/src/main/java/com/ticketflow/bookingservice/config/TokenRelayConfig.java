@@ -22,6 +22,10 @@ public class TokenRelayConfig {
     @Bean
     RequestInterceptor bearerTokenRelay() {
         return template -> {
+            // PaymentClient passes the header explicitly: never add a second one (two Authorization headers = 401)
+            if (template.headers().containsKey("Authorization")) {
+                return;
+            }
             Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             if (authentication instanceof JwtAuthenticationToken jwt) {
                 template.header("Authorization", "Bearer " + jwt.getToken().getTokenValue());

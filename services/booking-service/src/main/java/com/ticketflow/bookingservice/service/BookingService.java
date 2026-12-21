@@ -1,5 +1,8 @@
 package com.ticketflow.bookingservice.service;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import com.ticketflow.bookingservice.clients.EventClient;
 import com.ticketflow.bookingservice.clients.ChargeRequest;
 import com.ticketflow.bookingservice.clients.EventView;
@@ -150,7 +153,7 @@ public class BookingService {
     /** Calls payment-service (outside any transaction). On failure the seats are released. */
     private PaymentView charge(Booking booking, String cardToken) {
         try {
-            return payments.charge(new ChargeRequest(booking.getId(), booking.getTotalPrice(), cardToken));
+            return payments.charge(new ChargeRequest(booking.getId(), booking.getTotalPrice(), cardToken), bearer());
         } catch (RuntimeException e) {
             Throwable cause = unwrap(e);
             if (cause instanceof FeignException feign && feign.status() == 409) {
@@ -169,7 +172,7 @@ public class BookingService {
 
     private void refund(Long paymentId) {
         try {
-            payments.refund(paymentId);
+            payments.refund(paymentId, bearer());
         } catch (RuntimeException e) {
             throw new UpstreamUnavailableException("payment service", unwrap(e));
         }
@@ -263,5 +266,15 @@ public class BookingService {
             // (the call is then refused at once, event-service is not even contacted)
             throw new UpstreamUnavailableException("event service", cause);
         }
+    }
+
+    /**
+     * The caller's token as an Authorization header value, read HERE (request thread, where the security context lives)
+     * and handed to the Feign client as a plain argument. Null when there is no JWT (tests with a simulated user).
+     */
+    private static String bearer() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication instanceof JwtAuthenticationToken jwt
+                ? "Bearer " + jwt.getToken().getTokenValue() : null;
     }
 }
