@@ -44,6 +44,8 @@ public class SecurityConfig {
                 .authorizeExchange(a -> a
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
                         .pathMatchers("/actuator/health/**").permitAll()
+                        // "my events" (drafts included) needs a token: declared BEFORE the public catalogue rule
+                        .pathMatchers(HttpMethod.GET, "/event-service/api/events/mine").authenticated()
                         .pathMatchers(HttpMethod.GET, "/event-service/api/events", "/event-service/api/events/**").permitAll()
                         .pathMatchers("/actuator/**").hasRole("ADMIN")
                         .anyExchange().authenticated())
