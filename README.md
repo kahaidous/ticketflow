@@ -39,7 +39,7 @@ composants déjà présents des éléments planifiés et des choix restant à va
 | `payment-service` | Simulated payment provider (outcome driven by the card token), idempotent charge and refund; authenticated callers only | Spring Web, JPA, Spring Security | Done |
 | `notification-service` | In-app notifications (list, unread count, live stream) built from booking events; each user only reads his own | Kafka consumer, Spring Web, JPA, SSE, Spring Security | Done |
 | `keycloak` | Identity provider: login, tokens, roles `ADMIN` / `ORGANIZER` / `CUSTOMER` (realm `ticketflow`, imported from `infra/keycloak/`) | Keycloak 26, OAuth2 / OIDC | Done |
-| `web-frontend` | Event catalog and customer booking journey, login through Keycloak (Authorization Code + PKCE) | Angular, angular-auth-oidc-client | Planned (TP9: authentication) |
+| `web-frontend` | Public event catalog with search, booking and payment (customer), event management with draft/publish (organizer), live notification bell; login through Keycloak (Authorization Code + PKCE) | Angular 22 (standalone, signals), angular-auth-oidc-client | Done (authentication, catalog, booking, organizer space) |
 | `ai-assistant-service` | Read-only assistant via Telegram | Cloud AI provider + Telegram Bot API (to be confirmed) | Planned |
 
 ## Roadmap
@@ -61,6 +61,7 @@ Each step is developed on a `feature/step-XX-...` branch and frozen with a `step
 | ✅ `step-10-notification-kafka` | notification-service + first Kafka flow (payment/booking events, idempotent consumer) |
 | `step-11-api-contract` | `/api/v1`, OpenAPI, explicit gateway routes |
 | ✅ `step-12-security` | Keycloak, JWT validation on the gateway and every service, roles, ownership by token `sub`, token relay |
+| ✅ `step-12b-angular-auth` | Angular front-end with Keycloak login (PKCE), `GET /api/events/mine` for organizer drafts, token forwarding fix for payments |
 | `step-13-catalog` | Catalog features (search, pagination), Flyway migrations |
 | `step-14-customer-profile` | Customer profile bound to the identity |
 | `step-15-saga` | Saga, idempotency, outbox, DLT |
@@ -93,18 +94,18 @@ Every request goes through the gateway, which rejects calls without a valid toke
 |---|---|
 | anonymous | read the events catalogue |
 | `CUSTOMER` | book, pay and cancel **his own** bookings, read his own notifications |
-| `ORGANIZER` | create, update and publish **his own** events |
+| `ORGANIZER` | create, update and publish **his own** events (`GET /api/events/mine` lists them, drafts included; the date must be in the future) |
 | `ADMIN` | everything, including the customer API and the actuator endpoints |
 
-- Tokens live 5 minutes; a web client renews them with the refresh token.
+- Tokens live 5 minutes; a web client renews them with the refresh token. The Angular app sends the token only to the gateway and holds no secret.
 - Ownership is based on the Keycloak `sub` claim, never on an id sent by the client.
-- booking-service forwards the user's token to event-service and payment-service (token relay). Known limit: a production system would use a service account (`client_credentials`) for service-to-service calls.
+- booking-service forwards the user's token to payment-service (passed explicitly as a header argument, because the circuit breaker runs the call in another thread) and to event-service (public reads need none). Known limit: a production system would use a service account (`client_credentials`) for service-to-service calls.
 - Keycloak admin console: http://localhost:8180 (administrator set by `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` in `infra/.env`). The realm, roles and the four **development-only** test users (salma, youssef, karim, amina) are imported from `infra/keycloak/ticketflow-realm.json`. Never reuse these accounts or passwords outside a local environment.
 
 ## Tech stack
 
 Java 21 · Spring Boot 4 · Spring Cloud 2025.1 · Spring Security (OAuth2 resource server) · Keycloak · Resilience4J · Apache Kafka ·
-PostgreSQL · Docker / Docker Compose · Angular (in progress) · Spring AI (later)
+PostgreSQL · Docker / Docker Compose · Angular 22 · Spring AI (later)
 
 ## Repository structure
 
@@ -112,7 +113,8 @@ PostgreSQL · Docker / Docker Compose · Angular (in progress) · Spring AI (lat
     ├── docs/            # lessons, ADRs, templates
     ├── infra/           # docker-compose, Keycloak realm (infra/keycloak) and database init scripts
     ├── config-repo/     # local copy of the configuration (the Config Server reads a Git repository, see below)
-    └── services/        # one folder per microservice, each with its own README
+    ├── services/        # one folder per microservice, each with its own README
+    └── web-frontend/    # Angular application (see its README)
 
 Every module is independently runnable and testable, and documents itself in
 its own `README.md`.
@@ -134,6 +136,7 @@ Run the whole stack with Docker Compose:
 
 | URL | What |
 |---|---|
+| http://localhost:4200 | Angular web application (`cd web-frontend && npm install && npm start`) |
 | http://localhost:8080 | API gateway (entry point: `/<service-name>/api/...`) |
 | http://localhost:8180 | Keycloak |
 | http://localhost:8761 | Eureka dashboard |
@@ -146,7 +149,9 @@ Get a token for a development user and call the API:
       | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
     curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/booking-service/api/bookings
 
-The `ticketflow-cli` client (password grant) exists for local tests only; web applications use the Authorization Code flow with PKCE.
+The `ticketflow-cli` client (password grant) exists for local tests only; web applications use the Authorization Code flow with PKCE (client `web-frontend`).
+
+Web application: open http://localhost:4200 and log in with a development user: `salma` (CUSTOMER) books and pays, `karim` (ORGANIZER) creates then publishes events, `amina` (ADMIN) manages everything. Payment test cards: `tok_success`, `tok_declined`, `tok_insufficient_funds`.
 
 ## Who is this for?
 
